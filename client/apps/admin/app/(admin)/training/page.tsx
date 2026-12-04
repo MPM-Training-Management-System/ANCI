@@ -14,10 +14,11 @@ import {
   StatGrid,
   Button,
   Modal,
-  PageSection,
+  PageSectionHeader,
   AlertTitle,
   AlertDescription,
   Alert,
+  PageSection,
 } from "@repo/ui/index";
 
 import {
@@ -2021,15 +2022,17 @@ const saveBatch =
     <div className="space-y-6">
 
         <div>
-        <PageSection
+        <PageSectionHeader
         title="Training Program"
        description="Create and manage training
             programs, schedules,
             capacity, batches,
             trainer assignments,
             and enrollment requirements."
+            badge="Admin Workspace"
+            icon={<BookOpenCheck className="h-5 w-5" />}
           >
-         </PageSection>
+         </PageSectionHeader>
         </div>
 
       {/* STATS */}

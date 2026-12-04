@@ -17,6 +17,7 @@ import {
   PageSkeleton,
   StatCard,
   StatGrid,
+  PageSectionHeader,
 } from "@repo/ui/index";
 
 import { columns } from "./columns";
@@ -77,16 +78,40 @@ export default function TrainerApplicationsPage() {
       />
     );
   }
+const handleStatCardClick = (
+  filter: "all" | "pending" | "approve" | "review"
+) => {
+  switch (filter) {
+    case "all":
+   
+      setStatusFilter("All");
+      break;
 
-  // ===========================================================
-  // PAGE UI
-  // ===========================================================
+    case "pending":
+  
+      setStatusFilter("Pending");
+      break;
+
+    case "approve":
+    
+      setStatusFilter("Approved");
+      break;
+
+    case "review":
+      
+      setStatusFilter("NeedsCorrection");
+      break;
+
+  }
+};
 
   return (
     <div className="min-h-full lg:p-2">
-      <PageSection
+      <PageSectionHeader
         title="Trainer Applications"
         description="Review trainer applications, verify submitted information, and manage application status."
+        badge="Admin Workspace"
+        icon={<UsersRound className="h-5 w-5" />}
         actions={
           <Button
             type="button"
@@ -103,10 +128,12 @@ export default function TrainerApplicationsPage() {
         }
       />
 
-      <div className="mx-auto max-w-7xl space-y-6">
+      <div className="mx-auto  space-y-6">
         {/* STATISTICS */}
 
         <StatGrid>
+          <div  className="cursor-pointer transition-transform hover:-translate-y-1"
+    onClick={() => handleStatCardClick("all")}>
           <StatCard
             title="Total Applications"
             value={totalApplications}
@@ -114,7 +141,9 @@ export default function TrainerApplicationsPage() {
             icon={UsersRound}
             variant="primary"
           />
-
+          </div>
+          <div className="cursor-pointer transition-transform hover:-translate-y-1"
+    onClick={() => handleStatCardClick("pending")}>
           <StatCard
             title="Pending"
             value={pendingApplications}
@@ -122,7 +151,9 @@ export default function TrainerApplicationsPage() {
             icon={Clock3}
             variant="warning"
           />
-
+          </div>
+          <div className="cursor-pointer transition-transform hover:-translate-y-1"
+    onClick={() => handleStatCardClick("approve")}>
           <StatCard
             title="Approved"
             value={approvedApplications}
@@ -130,6 +161,9 @@ export default function TrainerApplicationsPage() {
             icon={Check}
             variant="success"
           />
+          </div>
+          <div className="cursor-pointer transition-transform hover:-translate-y-1"
+    onClick={() => handleStatCardClick("review")}>
 
           <StatCard
             title="Needs Review"
@@ -138,6 +172,7 @@ export default function TrainerApplicationsPage() {
             icon={FileText}
             variant="danger"
           />
+          </div>
         </StatGrid>
 
         {/* ERROR MESSAGE */}
@@ -234,3 +269,7 @@ export default function TrainerApplicationsPage() {
     </div>
   );
 }
+function setRoleFilter(arg0: string) {
+  throw new Error("Function not implemented.");
+}
+

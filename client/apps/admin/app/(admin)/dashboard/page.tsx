@@ -53,7 +53,7 @@ import {
 
 import { adminDashboardApi } from "@/lib/api";
 import { useAdminDashboard } from "@repo/hooks";
-import { formatNumber, MetricRow, PageSkeleton, SectionCard, StatCard } from "@repo/ui/index";
+import { Button, formatNumber, MetricRow, PageSectionHeader, PageSkeleton, SectionCard, StatCard } from "@repo/ui/index";
 
 /* =========================================================
    TYPES
@@ -1072,29 +1072,14 @@ if (isLoading && !dashboard) {
   return (
     <main className="min-h-full bg-slate-50 p-4 sm:p-6">
       <div className="mx-auto max-w-[1600px]">
-        {/* =================================================
-            HEADER
-        ================================================= */}
-
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">
-                <Activity className="h-4 w-4" />
-              </div>
-
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-                Admin Dashboard
-              </h1>
-            </div>
-
-            <p className="mt-2 text-sm text-slate-500">
-              Overview of users, training, services, assessments,
-              and system activity.
-            </p>
-          </div>
-
-          <button
+        <PageSectionHeader
+       
+          title="Admin Dashboard"
+          description="Overview of users, training, services, assessments, and system activity."
+          badge="Admin Workspace"
+           icon={<Activity className="h-5 w-5" />}
+          actions={
+              <Button
             type="button"
             onClick={handleRefresh}
             disabled={isRefreshing}
@@ -1107,15 +1092,17 @@ if (isLoading && !dashboard) {
             )}
 
             {isRefreshing ? "Refreshing..." : "Refresh"}
-          </button>
-        </div>
+          </Button>}
+        />
 
+       
         {/* =================================================
             TOP STATS
         ================================================= */}
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
+          variant="primary"
             title="Total Users"
             value={dashboard.users.totalUsers}
             description={`${formatNumber(
@@ -1126,6 +1113,7 @@ if (isLoading && !dashboard) {
           />
 
           <StatCard
+            variant="primary"
             title="Participants"
             value={dashboard.users.totalParticipants}
             description={`${formatNumber(
@@ -1136,6 +1124,7 @@ if (isLoading && !dashboard) {
           />
 
           <StatCard
+            variant="primary"
             title="Trainers"
             value={dashboard.users.totalTrainers}
             description={`${formatNumber(
@@ -1146,6 +1135,7 @@ if (isLoading && !dashboard) {
           />
 
           <StatCard
+          variant="primary"
             title="Training Programs"
             value={dashboard.training.totalTrainingPrograms}
             description={`${formatNumber(

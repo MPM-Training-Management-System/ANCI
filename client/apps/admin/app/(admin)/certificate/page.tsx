@@ -18,6 +18,7 @@ import {
   Button,
   DataTable,
   PageSection,
+  PageSectionHeader,
   StatCard,
   StatGrid,
 } from "@repo/ui/index";
@@ -547,9 +548,11 @@ const handleGenerate = useCallback(
 
   return (
     <>
-      <PageSection
+      <PageSectionHeader
         title="Certificate Management"
         description="Manage participant certificates based on their final training results."
+        badge="Admin Workspace"
+        icon={<Award className="h-5 w-5 text-cyan-200" />}
         actions={
           <Button
             onClick={handleRefresh}

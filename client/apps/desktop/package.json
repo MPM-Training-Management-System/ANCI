@@ -1,3 +1,4 @@
+
 {
   "name": "desktop",
   "version": "1.0.0",
@@ -6,6 +7,7 @@
   "scripts": {
     "dev": "electron .",
     "start": "electron .",
+    "start:electron": "electron .",
     "prepare:admin": "node scripts/prepare-admin.js",
     "build": "pnpm --dir ../admin build && node scripts/prepare-admin.js && electron-builder",
     "build:win": "pnpm --dir ../admin build && node scripts/prepare-admin.js && electron-builder --win"

@@ -12,6 +12,7 @@ import {
   DataTable,
   PageSection,
   Select,
+  PageSectionHeader,
   SelectContent,
   SelectItem,
   SelectTrigger,
@@ -89,7 +90,29 @@ export default function EnrollmentPage() {
     onReject: rejectEnrollment,
     requirementsByBatch,
   };
+const handleStatCardClick = (
+  filter: "all" | "pending" | "approved" | "rejected"
+) => {
+  switch (filter) {
+    case "all":
+      setStatusFilter("All");
+      break;
 
+    case "pending":
+      setStatusFilter("Pending");
+      break;
+
+    case "approved":
+      setStatusFilter("Approved");
+      break;
+
+      case "rejected":
+      setStatusFilter("Rejected");
+      break;
+
+    
+  }
+};
  
 
   return (
@@ -115,11 +138,12 @@ export default function EnrollmentPage() {
 
       )}
 
-      <PageSection
+      <PageSectionHeader
       title="Enrollment Management"
       description=" Review enrollment requests submitted
           by participants and manage their
           admission into training programs."
+          badge="admin workspace"
           actions={
             <Button
             onClick={handleRefresh}
@@ -132,7 +156,7 @@ export default function EnrollmentPage() {
                     Refresh
             </Button>
           }
-      ></PageSection>
+      ></PageSectionHeader>
 
       {error && (
 
@@ -152,22 +176,26 @@ export default function EnrollmentPage() {
       )}
 
       <StatGrid>
-
+        <div className="cursor-pointer transition-transform hover:-translate-y-1"
+    onClick={() => handleStatCardClick("all")}>
         <StatCard
         variant="primary"
           title="Total Applications"
           value={total}
           description="Enrollment requests"
         />
-
-
+        </div>
+        <div className="cursor-pointer transition-transform hover:-translate-y-1"
+    onClick={() => handleStatCardClick("pending")}>
         <StatCard
         variant="warning"
           title="Pending Review"
           value={pending}
           description="Waiting for admin decision"
         />
-
+        </div>
+        <div className="cursor-pointer transition-transform hover:-translate-y-1"
+    onClick={() => handleStatCardClick("approved")}>
 
         <StatCard
         variant="success"
@@ -175,6 +203,10 @@ export default function EnrollmentPage() {
           value={approved}
           description="Approved enrollments"
         />
+        </div>
+        <div className="cursor-pointer transition-transform hover:-translate-y-1"
+    onClick={() => handleStatCardClick("rejected")}>
+
 
 
         <StatCard
@@ -183,7 +215,7 @@ export default function EnrollmentPage() {
           value={rejected}
           description="Rejected enrollments"
         />
-
+        </div>
       </StatGrid>
 
 

@@ -14,6 +14,7 @@ import {
   PageSkeleton,
   StatCard,
   StatGrid,
+  PageSectionHeader,
 } from "@repo/ui/index";
 
 import type {
@@ -110,11 +111,40 @@ export default function UserManagementPage() {
   );
 }
 
+const handleStatCardClick = (
+  filter: "all" | "participants" | "trainers" | "active"
+) => {
+  switch (filter) {
+    case "all":
+      setRoleFilter("All");
+      setStatusFilter("All");
+      break;
+
+    case "participants":
+      setRoleFilter("Participant");
+      setStatusFilter("All");
+      break;
+
+    case "trainers":
+      setRoleFilter("Trainer");
+      setStatusFilter("All");
+      break;
+
+    case "active":
+      setRoleFilter("All");
+      setStatusFilter("Active");
+      break;
+  }
+};
+
+
   return (
     <div className="space-y-6">
-      <PageSection
+      <PageSectionHeader
         title="User Management"
         description="Manage participant and trainer accounts."
+        badge="Admin Workspace"
+        icon={<UsersRound className="h-5 w-5" />}
          actions={
                   <Button
                     type="button"
@@ -153,6 +183,10 @@ export default function UserManagementPage() {
           ====================================================== */}
 
       <StatGrid>
+        <div
+        onClick={() => handleStatCardClick("all")}
+        className="cursor-pointer transition-transform hover:-translate-y-1"
+        >
         <StatCard
           variant="primary"
           icon={UsersRound}
@@ -160,7 +194,11 @@ export default function UserManagementPage() {
           value={totalUsers}
           description="All registered accounts"
         />
-
+          </div>
+        <div
+        onClick={() => handleStatCardClick("participants")}
+        className="cursor-pointer transition-transform hover:-translate-y-1"
+        >
         <StatCard
           icon={UserRound}
           variant="success"
@@ -168,7 +206,11 @@ export default function UserManagementPage() {
           value={totalParticipants}
           description="Participant accounts"
         />
-
+        </div>
+        <div
+        onClick={() => handleStatCardClick("trainers")}
+        className="cursor-pointer transition-transform hover:-translate-y-1"
+        >
         <StatCard
           icon={GraduationCap}
           variant="warning"
@@ -176,7 +218,11 @@ export default function UserManagementPage() {
           value={totalTrainers}
           description="Trainer accounts"
         />
-
+        </div>
+        <div
+        onClick={() => handleStatCardClick("active")}
+        className="cursor-pointer transition-transform hover:-translate-y-1"
+        >
         <StatCard
           icon={UserCheck}
           variant="success"
@@ -184,6 +230,8 @@ export default function UserManagementPage() {
           value={totalActive}
           description="Currently active"
         />
+        </div>
+      
       </StatGrid>
 
       {/* ======================================================

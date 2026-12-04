@@ -1,9 +1,17 @@
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  dialog,
+  ipcMain,
+  shell,
+} = require("electron");
 
-const { app, BrowserWindow, Menu, dialog } = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
+const crypto = require("node:crypto");
 
 let mainWindow = null;
 let adminServer = null;
@@ -12,7 +20,25 @@ let startupInProgress = false;
 let serverReady = false;
 let startupFailureShown = false;
 
-const PORT = 3002;
+// ============================================================
+// GOOGLE DESKTOP OAUTH CONFIGURATION
+// ============================================================
+
+// Create this as an OAuth Client ID with application type
+// Desktop app in Google Cloud Console.
+
+const GOOGLE_DESKTOP_CLIENT_ID =
+  "917191424749-e89d004k62hegdv20oaqvvkdrjlnsatv.apps.googleusercontent.com";
+
+const GOOGLE_AUTH_URL =
+  "https://accounts.google.com/o/oauth2/v2/auth";
+
+const GOOGLE_TOKEN_URL =
+  "https://oauth2.googleapis.com/token";
+
+  
+
+const PORT = app.isPackaged ? 3002 : 3001;
 const HOST = "localhost";
 const ADMIN_URL = `http://${HOST}:${PORT}`;
 
@@ -312,6 +338,264 @@ async function showStartupError(error) {
     buttons: ["Close"],
   });
 }
+
+// ============================================================
+// GOOGLE OAUTH - PKCE
+// ============================================================
+
+function generateCodeVerifier() {
+  return crypto.randomBytes(32).toString("base64url");
+}
+
+function generateCodeChallenge(verifier) {
+  return crypto
+    .createHash("sha256")
+    .update(verifier)
+    .digest("base64url");
+}
+
+// ============================================================
+// GOOGLE OAUTH - SYSTEM BROWSER
+// ============================================================
+
+function startGoogleOAuth() {
+  return new Promise((resolve, reject) => {
+    if (
+      !GOOGLE_DESKTOP_CLIENT_ID ||
+      GOOGLE_DESKTOP_CLIENT_ID.startsWith("YOUR_")
+    ) {
+      reject(new Error("Google Desktop Client ID is not configured."));
+      return;
+    }
+
+    const state = crypto.randomBytes(32).toString("hex");
+    const verifier = generateCodeVerifier();
+    const challenge = generateCodeChallenge(verifier);
+
+    let settled = false;
+    let timeout;
+
+    const finish = (error, result) => {
+      if (settled) return;
+
+      settled = true;
+
+      clearTimeout(timeout);
+
+      server.close(() => {
+        if (error) {
+          reject(error);
+        } else {
+          resolve(result);
+        }
+      });
+    };
+
+    const server = http.createServer(async (req, res) => {
+      const callbackUrl = new URL(
+        req.url,
+        "http://127.0.0.1"
+      );
+
+      if (callbackUrl.pathname !== "/oauth2callback") {
+        res.writeHead(404);
+        res.end("Not found.");
+        return;
+      }
+
+      const returnedState = callbackUrl.searchParams.get("state");
+
+      if (returnedState !== state) {
+        res.writeHead(400, {
+          "Content-Type": "text/plain",
+        });
+
+        res.end("Invalid OAuth state.");
+
+        finish(new Error("Google OAuth state validation failed."));
+        return;
+      }
+
+      const oauthError = callbackUrl.searchParams.get("error");
+
+      if (oauthError) {
+        res.writeHead(400, {
+          "Content-Type": "text/html",
+        });
+
+        res.end(`
+          <h2>Google authentication failed.</h2>
+          <p>You may close this window and return to ANCI.</p>
+        `);
+
+        finish(new Error(`Google OAuth error: ${oauthError}`));
+        return;
+      }
+
+      const code = callbackUrl.searchParams.get("code");
+
+      if (!code) {
+        res.writeHead(400);
+        res.end("Authorization code is missing.");
+
+        finish(new Error("Google authorization code is missing."));
+        return;
+      }
+
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+      });
+
+      res.end(`
+        <!DOCTYPE html>
+        <html>
+          <head>
+            <title>ANCI Authentication</title>
+          </head>
+          <body style="
+            font-family: Arial;
+            text-align: center;
+            padding: 60px;
+          ">
+            <h2>Google authentication successful!</h2>
+            <p>You may now return to ANCI Desktop.</p>
+          </body>
+        </html>
+      `);
+
+      try {
+      const tokenResponse = await fetch(
+  "https://oauth2.googleapis.com/token",
+  {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      client_id: GOOGLE_DESKTOP_CLIENT_ID,
+      code,
+      code_verifier: codeVerifier,
+      grant_type: "authorization_code",
+      redirect_uri: redirectUri,
+    }),
+  }
+);
+
+const tokenData = await tokenResponse.json();
+
+if (!tokenResponse.ok) {
+  throw new Error(
+    tokenData.error_description ||
+    tokenData.error ||
+    "Google token exchange failed."
+  );
+}
+
+if (!tokenData.id_token) {
+  throw new Error("Google did not return an ID token.");
+}
+
+return { idToken: tokenData.id_token };
+
+        finish(null, {
+          idToken: tokenData.id_token,
+        });
+      } catch (error) {
+        finish(error);
+      }
+    });
+
+    let redirectUri;
+
+    server.on("error", (error) => {
+      finish(error);
+    });
+
+    server.listen(0, "127.0.0.1", async () => {
+      try {
+        const address = server.address();
+
+        if (!address || typeof address === "string") {
+          throw new Error("Unable to create OAuth callback server.");
+        }
+
+        redirectUri =
+          `http://127.0.0.1:${address.port}/oauth2callback`;
+
+        const authUrl = new URL(GOOGLE_AUTH_URL);
+
+        authUrl.searchParams.set(
+          "client_id",
+          GOOGLE_DESKTOP_CLIENT_ID
+        );
+
+        authUrl.searchParams.set(
+          "redirect_uri",
+          redirectUri
+        );
+
+        authUrl.searchParams.set(
+          "response_type",
+          "code"
+        );
+
+        authUrl.searchParams.set(
+          "scope",
+          "openid email profile"
+        );
+
+        authUrl.searchParams.set(
+          "state",
+          state
+        );
+
+        authUrl.searchParams.set(
+          "code_challenge",
+          challenge
+        );
+
+        authUrl.searchParams.set(
+          "code_challenge_method",
+          "S256"
+        );
+
+        authUrl.searchParams.set(
+          "prompt",
+          "select_account"
+        );
+
+        timeout = setTimeout(() => {
+          finish(
+            new Error("Google authentication timed out.")
+          );
+        }, 5 * 60 * 1000);
+
+        await shell.openExternal(authUrl.toString());
+
+        log("Google OAuth browser opened.");
+        log("OAuth callback:", redirectUri);
+      } catch (error) {
+        finish(error);
+      }
+    });
+  });
+}
+
+// ============================================================
+// GOOGLE OAUTH IPC
+// ============================================================
+
+ipcMain.handle("auth:google-login", async () => {
+  try {
+    log("Starting Google Desktop authentication.");
+
+    return await startGoogleOAuth();
+  } catch (error) {
+    log("Google OAuth failed:", error.message);
+
+    throw new Error(error.message);
+  }
+});
 
 async function createWindow() {
   if (startupInProgress || isQuitting) {

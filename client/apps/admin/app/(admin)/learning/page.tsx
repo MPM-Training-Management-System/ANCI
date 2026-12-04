@@ -35,7 +35,8 @@ import {
   SelectValue,
   SelectContent,
   SelectItem,
-  Button
+  Button,
+  PageSectionHeader
 } from "@repo/ui/index";
 
 import {
@@ -1144,9 +1145,11 @@ export default function Learning() {
           HEADER
       ====================================================== */}
 
-      <PageSection
+      <PageSectionHeader
         title="Learning Materials"
         description="Manage, review, and monitor learning resources across training batches."
+        badge="Admin Workspace"
+        icon={<BookOpen className="h-5 w-5" />}
         actions={
           <Button
           onClick={handleRefresh}

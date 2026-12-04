@@ -17,13 +17,13 @@ interface PageSectionHeaderProps {
 export function PageSectionHeader({
   title,
   description,
-  badge = "Trainer Workspace",
+  badge = "",
   icon,
   stats = [],
   actions,
 }: PageSectionHeaderProps) {
   return (
-    <section className="relative isolate overflow-hidden rounded-[22px] bg-gradient-to-br from-[#071a35] via-[#103967] to-[#17619a] px-5 py-5 text-white shadow-[0_12px_32px_rgba(9,42,80,0.16)] sm:px-6 sm:py-6">
+    <section className="relative isolate mb-10 overflow-hidden rounded-[22px] bg-gradient-to-br from-[#071a35] via-[#103967] to-[#17619a] px-5 py-5 text-white shadow-[0_12px_32px_rgba(9,42,80,0.16)] sm:px-6 sm:py-6">
 
       {/* Decorative Background */}
       <div className="pointer-events-none absolute -right-16 -top-28 h-72 w-72 rounded-full border-[32px] border-white/[0.045]" />

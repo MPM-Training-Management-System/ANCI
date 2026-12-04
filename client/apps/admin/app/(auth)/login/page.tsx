@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useRef, useState } from "react";
+import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -16,18 +16,35 @@ import {
   type TurnstileInstance,
 } from "@marsidev/react-turnstile";
 
+import type { LoginResponse } from "@repo/types";
+
 import { authApi } from "@/lib/api";
 import { auth } from "@/lib/auth";
 
 import {
   notify,
   useLogin,
+  useGoogleAuth,
 } from "@repo/hooks";
 
+
+
 export default function LoginPage() {
+  return <LoginForm />;
+}
+
+// ============================================================
+// LOGIN FORM
+// ============================================================
+
+function LoginForm() {
   const router = useRouter();
 
   const turnstileRef = useRef<TurnstileInstance>(null);
+
+  // ==========================================================
+  // FORM STATES
+  // ==========================================================
 
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
@@ -36,14 +53,85 @@ export default function LoginPage() {
 
   const [turnstileToken, setTurnstileToken] = useState("");
 
-  const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+  const [isDesktopGoogleLoading, setIsDesktopGoogleLoading] =
+    useState(false);
+
+  const siteKey =
+    process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+
+  // ==========================================================
+  // EMAIL LOGIN HOOK
+  // ==========================================================
 
   const {
     login: loginUser,
-    isLoading,
+    isLoading: isLoginLoading,
     error,
     reset,
   } = useLogin(authApi);
+
+  // ==========================================================
+  // GOOGLE LOGIN HOOK
+  // ==========================================================
+
+  const {
+    googleLogin,
+    isLoading: isGoogleApiLoading,
+  } = useGoogleAuth(authApi);
+
+  const isLoading =
+    isLoginLoading ||
+    isGoogleApiLoading ||
+    isDesktopGoogleLoading;
+
+  // ==========================================================
+  // SAVE AUTHENTICATED SESSION
+  // ==========================================================
+
+  const saveSession = (data: LoginResponse): boolean => {
+    if (!data?.token || !data?.user) {
+      notify.error(
+        "Authentication did not return a valid session."
+      );
+
+      return false;
+    }
+
+    const status = data.user.status?.toLowerCase();
+    const role = data.user.role?.toLowerCase();
+
+    // Only active administrators can access Control Center.
+    if (status !== "active" || role !== "admin") {
+      notify.error(
+        "You are not authorized to access the administrator portal."
+      );
+
+      auth.logout();
+
+      return false;
+    }
+
+    // Save authenticated session.
+    auth.saveToken(data.token);
+    auth.saveUser(data.user);
+
+    // Remember-me preference.
+    if (rememberMe) {
+      localStorage.setItem("rememberMe", "true");
+    } else {
+      localStorage.removeItem("rememberMe");
+    }
+
+    notify.success("Login successful.");
+
+    router.replace("/dashboard");
+
+    return true;
+  };
+
+  // ==========================================================
+  // EMAIL / PASSWORD LOGIN
+  // ==========================================================
 
   const handleLogin = async () => {
     reset();
@@ -68,52 +156,108 @@ export default function LoginPage() {
       return;
     }
 
-    let data;
-
     try {
-      data = await loginUser({
+      const data = await loginUser({
         email: login.trim(),
         password,
         turnstileToken,
       });
+
+      if (!data) {
+        notify.error("Invalid email or password.");
+        return;
+      }
+
+      saveSession(data);
     } finally {
       // Turnstile tokens are single-use.
       setTurnstileToken("");
       turnstileRef.current?.reset();
     }
+  };
 
-    if (!data) {
-      notify.error("Invalid email or password.");
-      return;
-    }
+  // ==========================================================
+  // GOOGLE DESKTOP LOGIN
+  // ==========================================================
 
-    const status = data.user?.status?.toLowerCase();
-    const role = data.user?.role?.toLowerCase();
+  const handleGoogleLogin = async () => {
+    if (isLoading) return;
 
-    // Only active administrators can access the control center.
-    if (status !== "active" || role !== "admin") {
-      notify.error(
-        "You are not authorized to access the administrator portal."
+    setIsDesktopGoogleLoading(true);
+
+    try {
+      // Ensure Electron bridge is available.
+      if (!window.electronAPI?.googleLogin) {
+        notify.error(
+          "Google Desktop authentication is unavailable. Please open ANCI through the desktop application."
+        );
+
+        return;
+      }
+
+      // Open Google authentication in the default browser.
+      const response = await window.electronAPI.googleLogin();
+
+      if (!response?.idToken) {
+        notify.error(
+          "Google did not return a valid authentication token."
+        );
+
+        return;
+      }
+
+      // Send Google ID token to ASP.NET Core backend.
+      const data = await googleLogin({
+        idToken: response.idToken,
+      });
+
+      if (!data) {
+        notify.error(
+          "Unable to continue with Google. Please try again."
+        );
+
+        return;
+      }
+
+      // Check if Google account requires registration.
+      if (data.requiresRegistration || data.isNewUser) {
+        notify.error(
+          "Your Google account is not registered. Please contact the administrator."
+        );
+
+        return;
+      }
+
+      // GoogleLoginResponse contains nested LoginResponse.
+      if (!data.login?.token || !data.login?.user) {
+        notify.error(
+          "Google authentication did not return a valid login session."
+        );
+
+        return;
+      }
+
+      // Save JWT and validate administrator access.
+      saveSession(data.login);
+    } catch (error) {
+      console.error(
+        "ELECTRON GOOGLE LOGIN ERROR:",
+        error
       );
 
-      auth.logout();
-      return;
+      notify.error(
+        error instanceof Error
+          ? error.message
+          : "Google authentication failed. Please try again."
+      );
+    } finally {
+      setIsDesktopGoogleLoading(false);
     }
-
-    // Save authenticated session.
-    auth.saveToken(data.token);
-    auth.saveUser(data.user);
-
-    // Remember-me preference.
-    if (rememberMe) {
-      localStorage.setItem("rememberMe", "true");
-    } else {
-      localStorage.removeItem("rememberMe");
-    }
-
-    notify.success("Login successful.");
-    router.replace("/dashboard");
   };
+
+  // ==========================================================
+  // UI
+  // ==========================================================
 
   return (
     <div
@@ -370,7 +514,10 @@ export default function LoginPage() {
                 onExpire={() => setTurnstileToken("")}
                 onError={() => {
                   setTurnstileToken("");
-                  notify.error("Security verification failed. Please try again.");
+
+                  notify.error(
+                    "Security verification failed. Please try again."
+                  );
                 }}
                 options={{
                   theme: "light",
@@ -385,11 +532,15 @@ export default function LoginPage() {
           )}
         </div>
 
-        {/* LOGIN BUTTON */}
+        {/* EMAIL LOGIN BUTTON */}
         <Button
           type="button"
           onClick={handleLogin}
-          disabled={isLoading || !turnstileToken || !siteKey}
+          disabled={
+            isLoading ||
+            !turnstileToken ||
+            !siteKey
+          }
           className="
             h-12
             w-full
@@ -407,13 +558,91 @@ export default function LoginPage() {
             disabled:opacity-60
           "
         >
-          {isLoading ? (
+          {isLoginLoading ? (
             <span className="flex items-center justify-center gap-2">
               <Spinner className="h-4 w-4" />
               Authenticating...
             </span>
           ) : (
             "Access Control Center"
+          )}
+        </Button>
+
+        {/* DIVIDER */}
+        <div className="my-6 flex items-center gap-3">
+          <div className="h-px flex-1 bg-slate-200" />
+
+          <span
+            className="
+              text-[8px]
+              font-bold
+              uppercase
+              tracking-[0.2em]
+              text-slate-400
+            "
+          >
+            OR CONTINUE WITH
+          </span>
+
+          <div className="h-px flex-1 bg-slate-200" />
+        </div>
+
+        {/* GOOGLE DESKTOP LOGIN */}
+        <Button
+          type="button"
+          onClick={handleGoogleLogin}
+          disabled={isLoading}
+          className="
+            h-12
+            w-full
+            rounded-xl
+            border
+            border-slate-200
+            bg-white
+            text-sm
+            font-semibold
+            text-slate-700
+            shadow-sm
+            transition-all
+            hover:bg-slate-50
+            hover:shadow-md
+            disabled:cursor-not-allowed
+            disabled:opacity-60
+          "
+        >
+          {isDesktopGoogleLoading || isGoogleApiLoading ? (
+            <span className="flex items-center justify-center gap-2">
+              <Spinner className="h-4 w-4" />
+              Connecting to Google...
+            </span>
+          ) : (
+            <span className="flex items-center justify-center gap-3">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 48 48"
+                className="h-5 w-5"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#EA4335"
+                  d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"
+                />
+                <path
+                  fill="#4285F4"
+                  d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.42 37.9 46.98 31.84 46.98 24.55Z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.75-4.59l-7.98-6.19A23.8 23.8 0 0 0 0 24c0 3.87.93 7.52 2.56 10.78l7.97-6.19Z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.15 1.45-4.92 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"
+                />
+              </svg>
+
+              Continue with Google
+            </span>
           )}
         </Button>
 

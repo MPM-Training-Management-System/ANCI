@@ -1,0 +1,270 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0"
+  />
+
+  <meta
+    name="theme-color"
+    content="#002b5c"
+  />
+
+  <title>ANCI NextGen</title>
+
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: #002b5c;
+      color: #ffffff;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .splash-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      background:
+        radial-gradient(
+          circle at center,
+          rgba(20, 78, 140, 0.55) 0%,
+          rgba(0, 43, 92, 1) 65%
+        );
+    }
+
+    /* Decorative background circles */
+
+    .circle {
+      position: absolute;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      pointer-events: none;
+    }
+
+    .circle-one {
+      width: 350px;
+      height: 350px;
+    }
+
+    .circle-two {
+      width: 460px;
+      height: 460px;
+    }
+
+    .circle-three {
+      width: 570px;
+      height: 570px;
+    }
+
+    /* Main content */
+
+    .content {
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .logo-wrapper {
+      width: 125px;
+      height: 125px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 24px;
+      animation: fadeIn 0.8s ease forwards;
+    }
+
+    .logo {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      filter: drop-shadow(
+        0 8px 20px rgba(0, 0, 0, 0.2)
+      );
+    }
+
+    .app-name {
+      font-size: 23px;
+      font-weight: 700;
+      letter-spacing: 3px;
+      margin-bottom: 8px;
+      animation: fadeIn 1s ease forwards;
+    }
+
+    .app-description {
+      font-size: 11px;
+      font-weight: 400;
+      letter-spacing: 2px;
+      color: #cbd5e1;
+      margin-bottom: 42px;
+    }
+
+    /* Loading animation */
+
+    .loading-wrapper {
+      width: 190px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .loading-bar {
+      position: relative;
+      width: 100%;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.17);
+      border-radius: 20px;
+      overflow: hidden;
+    }
+
+    .loading-progress {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 35%;
+      height: 100%;
+      border-radius: 20px;
+      background: #ffffff;
+      animation: loading 1.5s ease-in-out infinite;
+    }
+
+    .loading-text {
+      margin-top: 17px;
+      color: #cbd5e1;
+      font-size: 11px;
+      letter-spacing: 1.2px;
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+
+    /* Footer */
+
+    .footer {
+      position: absolute;
+      bottom: 22px;
+      left: 0;
+      width: 100%;
+      text-align: center;
+      color: rgba(255, 255, 255, 0.55);
+      font-size: 9px;
+      letter-spacing: 1.5px;
+      z-index: 2;
+    }
+
+    .version {
+      position: absolute;
+      bottom: 22px;
+      right: 20px;
+      font-size: 9px;
+      color: rgba(255, 255, 255, 0.4);
+      z-index: 2;
+    }
+
+    /* Animations */
+
+    @keyframes loading {
+      0% {
+        left: -35%;
+      }
+
+      100% {
+        left: 100%;
+      }
+    }
+
+    @keyframes pulse {
+      0%, 100% {
+        opacity: 0.5;
+      }
+
+      50% {
+        opacity: 1;
+      }
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="splash-container">
+
+    <!-- Background decorations -->
+    <div class="circle circle-one"></div>
+    <div class="circle circle-two"></div>
+    <div class="circle circle-three"></div>
+
+    <!-- Main content -->
+    <main class="content">
+
+      <div class="logo-wrapper">
+        <img
+          class="logo"
+          src="../assets/logo.png"
+          alt="ANCI Logo"
+        />
+      </div>
+
+      <h1 class="app-name">
+        ANCI NEXTGEN
+      </h1>
+
+      <p class="app-description">
+        ADMIN MANAGEMENT SYSTEM
+      </p>
+
+      <div class="loading-wrapper">
+
+        <div class="loading-bar">
+          <div class="loading-progress"></div>
+        </div>
+
+        <p class="loading-text">
+          Preparing your application...
+        </p>
+
+      </div>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+      POWERED BY ACE NEXTGEN CONSULTANCY INC.
+    </footer>
+
+    <div class="version">
+      DESKTOP APPLICATION
+    </div>
+
+  </div>
+</body>
+</html>

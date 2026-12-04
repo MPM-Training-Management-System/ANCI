@@ -33,6 +33,7 @@ import {
   Button,
   DataTable,
   PageSection,
+  PageSectionHeader,
   StatCard,
   StatGrid,
 } from "@repo/ui/index";
@@ -1033,10 +1034,11 @@ export default function AssessmentPage() {
   // =========================================================
 
   return (
-    <div>
-      <PageSection
+    <div >
+      <PageSectionHeader
         title="Assessment Management"
         description="Create, manage, publish, and review assessments for your training participants."
+        badge="Admin Workspace"
         actions={
   assessmentType !== "retake" ? (
     <Button
@@ -1050,7 +1052,7 @@ export default function AssessmentPage() {
 }
       />
 
-      <div className="mx-auto space-y-5 p-2 sm:p-6 lg:p-8">
+      <div className="mx-auto space-y-5  sm:p-6 lg:p-8">
         {/* =====================================================
             ALERT
         ===================================================== */}
@@ -1111,7 +1113,7 @@ export default function AssessmentPage() {
     ASSESSMENT TYPE TABS
 ===================================================== */}
 
-<div className="w-full max-w-3xl rounded-2xl border border-[#e7e9ec] bg-white p-1.5 shadow-sm">
+<div className="w-full  rounded-2xl border border-[#e7e9ec] bg-white p-1.5 shadow-sm">
   <div className="grid grid-cols-3 gap-1.5">
     <button
       type="button"

@@ -4,6 +4,7 @@ import {
   Button,
   DataTable,
   PageSection,
+  PageSectionHeader,
   StatCard,
   StatGrid,
 } from "@repo/ui/index";
@@ -68,12 +69,13 @@ export default function AttendanceManagementPage() {
 
   return (
     <div className="space-y-6">
-      <PageSection
+      <PageSectionHeader
       title="Attendance Management"
       description=" Monitor participant attendance
             across training batches and
             review real-time attendance
             records."
+            badge="admin worskspace"
             actions={
               <Button
               onClick={handleRefresh}
@@ -88,7 +90,7 @@ export default function AttendanceManagementPage() {
             }
             >
         
-      </PageSection>
+      </PageSectionHeader>
       
 
        
