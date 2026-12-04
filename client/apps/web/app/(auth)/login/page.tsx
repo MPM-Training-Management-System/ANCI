@@ -554,67 +554,60 @@ return (
             </div>
           )}
 
-          {/* GOOGLE LOGIN */}
-          <div className="relative h-12 w-full">
-            <button
-              type="button"
-              onClick={handleGoogleLogin}
-              disabled={
-  isAnyLoading ||
-  !GOOGLE_CLIENT_ID ||
-  !isTurnstileVerified
-}
-              className="absolute inset-0 z-10 flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-[#0b1c30] shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <svg
-                width="19"
-                height="19"
-                viewBox="0 0 24 24"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path
-                  d="M21.805 12.23C21.805 11.55 21.745 10.86 21.625 10.2H12.2V14.04H17.59C17.37 15.28 16.65 16.33 15.57 17.01V19.5H18.79C20.68 17.76 21.805 15.19 21.805 12.23Z"
-                  fill="#4285F4"
-                />
-                <path
-                  d="M12.2 22C14.9 22 17.17 21.11 18.79 19.5L15.57 17.01C14.68 17.61 13.55 17.97 12.2 17.97C9.59 17.97 7.37 16.21 6.58 13.84H3.25V16.4C4.95 19.79 8.43 22 12.2 22Z"
-                  fill="#34A853"
-                />
-                <path
-                  d="M6.58 13.84C6.38 13.24 6.27 12.6 6.27 11.94C6.27 11.28 6.38 10.64 6.58 10.04V7.48H3.25C2.57 8.83 2.18 10.35 2.18 11.94C2.18 13.53 2.57 15.05 3.25 16.4L6.58 13.84Z"
-                  fill="#FBBC05"
-                />
-                <path
-                  d="M12.2 5.91C13.67 5.91 14.99 6.42 16.03 7.42L18.86 4.59C17.16 3 14.9 2 12.2 2C8.43 2 4.95 4.21 3.25 7.48L6.58 10.04C7.37 7.67 9.59 5.91 12.2 5.91Z"
-                  fill="#EA4335"
-                />
-              </svg>
+         {/* GOOGLE LOGIN */}
+<div className="relative h-12 w-full">
+  {!isTurnstileVerified ? (
+    <button
+      type="button"
+      disabled
+      className="flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-[#0b1c30] opacity-60"
+    >
+      <svg
+        width="19"
+        height="19"
+        viewBox="0 0 24 24"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <path
+          d="M21.805 12.23C21.805 11.55 21.745 10.86 21.625 10.2H12.2V14.04H17.59C17.37 15.28 16.65 16.33 15.57 17.01V19.5H18.79C20.68 17.76 21.805 15.19 21.805 12.23Z"
+          fill="#4285F4"
+        />
+        <path
+          d="M12.2 22C14.9 22 17.17 21.11 18.79 19.5L15.57 17.01C14.68 17.61 13.55 17.97 12.2 17.97C9.59 17.97 7.37 16.21 6.58 13.84H3.25V16.4C4.95 19.79 8.43 22 12.2 22Z"
+          fill="#34A853"
+        />
+        <path
+          d="M6.58 13.84C6.38 13.24 6.27 12.6 6.27 11.94C6.27 11.28 6.38 10.64 6.58 10.04V7.48H3.25C2.57 8.83 2.18 10.35 2.18 11.94C2.18 13.53 2.57 15.05 3.25 16.4L6.58 13.84Z"
+          fill="#FBBC05"
+        />
+        <path
+          d="M12.2 5.91C13.67 5.91 14.99 6.42 16.03 7.42L18.86 4.59C17.16 3 14.9 2 12.2 2C8.43 2 4.95 4.21 3.25 7.48L6.58 10.04C7.37 7.67 9.59 5.91 12.2 5.91Z"
+          fill="#EA4335"
+        />
+      </svg>
 
-              {isGoogleLoading
-                ? "Connecting..."
-                : "Continue with Google"}
-            </button>
-
-            {GOOGLE_CLIENT_ID && (
-              <div
-                ref={googleButtonRef}
-                className="pointer-events-none absolute inset-0 z-20 overflow-hidden opacity-0"
-              >
-                <GoogleLogin
-                  onSuccess={handleGoogleSuccess}
-                  onError={handleGoogleError}
-                  useOneTap={false}
-                  theme="outline"
-                  size="large"
-                  text="continue_with"
-                  shape="rectangular"
-                  width="400"
-                />
-              </div>
-            )}
-          </div>
-
+      Complete Security Verification First
+    </button>
+  ) : GOOGLE_CLIENT_ID ? (
+    <div className="flex h-12 w-full items-center justify-center overflow-hidden rounded-xl">
+      <GoogleLogin
+        onSuccess={handleGoogleSuccess}
+        onError={handleGoogleError}
+        useOneTap={false}
+        theme="outline"
+        size="large"
+        text="continue_with"
+        shape="rectangular"
+        width="400"
+      />
+    </div>
+  ) : (
+    <p className="text-center text-sm text-red-500">
+      Google Sign-In is not configured.
+    </p>
+  )}
+</div>
           {/* DIVIDER */}
           <div className="my-5 flex items-center gap-4">
             <div className="h-px flex-1 bg-slate-200" />
