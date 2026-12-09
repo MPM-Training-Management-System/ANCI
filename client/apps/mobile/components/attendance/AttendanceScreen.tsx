@@ -631,19 +631,27 @@ export default function AttendanceScreen() {
   // HISTORY
   // ==========================================================
 
-  const history = useMemo(() => {
-    return batchAttendance
-      .filter(
-        (record) =>
-          Boolean(record.timeIn && record.timeOut)
-      )
-      .sort((a, b) => {
-        const dateA = new Date(getRecordDate(a)).getTime();
-        const dateB = new Date(getRecordDate(b)).getTime();
+ const history = useMemo(() => {
+  if (!enrollmentId) return [];
 
-        return dateB - dateA;
-      });
-  }, [batchAttendance]);
+  return batchAttendance
+    .filter((record) => {
+      const item = record as AttendanceRecordDto & {
+        enrollmentId?: string | null;
+      };
+
+      return (
+        item.enrollmentId === enrollmentId &&
+        Boolean(record.timeIn && record.timeOut)
+      );
+    })
+    .sort((a, b) => {
+      const dateA = new Date(getRecordDate(a)).getTime();
+      const dateB = new Date(getRecordDate(b)).getTime();
+
+      return dateB - dateA;
+    });
+}, [batchAttendance, enrollmentId]);
 
   // ==========================================================
   // SUMMARY

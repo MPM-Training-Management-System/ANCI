@@ -30,6 +30,7 @@ public record ManualAttendanceRequest(
 
 public record AttendanceRecordDto(
     Guid Id,
+    Guid EnrollmentId,
     string ParticipantName,
     DateTime? TimeIn,
     DateTime? TimeOut,

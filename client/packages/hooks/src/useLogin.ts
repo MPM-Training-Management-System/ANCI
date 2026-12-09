@@ -14,14 +14,15 @@ export function useLogin(authApi: AuthApi) {
   const [success, setSuccess] = useState(false);
 
   const login = async (values: LoginFormValues) => {
-    try {
-      setIsLoading(true);
-      setError(null);
-      setSuccess(false);
+    setIsLoading(true);
+    setError(null);
+    setSuccess(false);
 
+    try {
       if (!values.turnstileToken) {
-        setError("Please complete the security verification.");
-        return null;
+        throw new Error(
+          "Please complete the security verification."
+        );
       }
 
       const response = await authApi.login({
@@ -31,15 +32,18 @@ export function useLogin(authApi: AuthApi) {
       });
 
       setSuccess(true);
-      return response;
-    } catch (error) {
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Unable to login right now. Please try again."
-      );
 
-      return null;
+      return response;
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Unable to login right now. Please try again.";
+
+      setError(message);
+
+      // Important: pass the original error to LoginForm.
+      throw err;
     } finally {
       setIsLoading(false);
     }

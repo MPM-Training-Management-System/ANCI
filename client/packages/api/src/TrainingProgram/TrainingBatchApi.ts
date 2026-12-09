@@ -32,9 +32,7 @@ export class TrainingBatchApi {
   async getAll(): Promise<TrainingBatch[]> {
     return this.api.request<TrainingBatch[]>(
       TrainingBatchEndpoints.getAll,
-      {
-        method: "GET",
-      },
+      { method: "GET" },
     );
   }
 
@@ -46,9 +44,7 @@ export class TrainingBatchApi {
   async getAssigned(): Promise<TrainingBatch[]> {
     return this.api.request<TrainingBatch[]>(
       TrainingBatchEndpoints.assigned,
-      {
-        method: "GET",
-      },
+      { method: "GET" },
     );
   }
 
@@ -57,14 +53,10 @@ export class TrainingBatchApi {
   // GET /api/training-batches/{id}
   // ============================================================
 
-  async getById(
-    id: string,
-  ): Promise<TrainingBatch> {
+  async getById(id: string): Promise<TrainingBatch> {
     return this.api.request<TrainingBatch>(
       TrainingBatchEndpoints.byId(id),
-      {
-        method: "GET",
-      },
+      { method: "GET" },
     );
   }
 
@@ -135,14 +127,10 @@ export class TrainingBatchApi {
   // DELETE /api/training-batches/{id}
   // ============================================================
 
-  async delete(
-    id: string,
-  ): Promise<void> {
+  async delete(id: string): Promise<void> {
     await this.api.request<void>(
       TrainingBatchEndpoints.delete(id),
-      {
-        method: "DELETE",
-      },
+      { method: "DELETE" },
     );
   }
 
@@ -155,12 +143,8 @@ export class TrainingBatchApi {
     trainingBatchId: string,
   ): Promise<TrainingScheduleRecommendation> {
     return this.api.request<TrainingScheduleRecommendation>(
-      TrainingScheduleEndpoints.recommendation(
-        trainingBatchId,
-      ),
-      {
-        method: "GET",
-      },
+      TrainingScheduleEndpoints.recommendation(trainingBatchId),
+      { method: "GET" },
     );
   }
 
@@ -168,7 +152,9 @@ export class TrainingBatchApi {
   // GENERATE AUTOMATIC SCHEDULE PREVIEW
   // POST /api/training-batches/{id}/schedule/generate
   //
-  // Returns a preview. The backend does not save these sessions.
+  // Uses selected training days and time range.
+  // The backend calculates the required sessions automatically.
+  // This method only returns a preview and does not save sessions.
   // ============================================================
 
   async generateSchedule(
@@ -176,9 +162,7 @@ export class TrainingBatchApi {
     request: GenerateTrainingScheduleRequest,
   ): Promise<TrainingSession[]> {
     return this.api.request<TrainingSession[]>(
-      TrainingScheduleEndpoints.generate(
-        trainingBatchId,
-      ),
+      TrainingScheduleEndpoints.generate(trainingBatchId),
       {
         method: "POST",
         headers: {
@@ -193,9 +177,7 @@ export class TrainingBatchApi {
   // CREATE MANUAL TRAINING SCHEDULE
   // POST /api/training-batches/{id}/schedule/manual/preview
   //
-  // IMPORTANT:
-  // Despite "preview" in the URL, the current backend saves
-  // the manual sessions to the database.
+  // Current backend behavior saves the manual sessions.
   // Admin only.
   // ============================================================
 
@@ -204,9 +186,7 @@ export class TrainingBatchApi {
     request: CreateManualTrainingScheduleRequest,
   ): Promise<TrainingSession[]> {
     return this.api.request<TrainingSession[]>(
-      TrainingScheduleEndpoints.createManual(
-        trainingBatchId,
-      ),
+      TrainingScheduleEndpoints.createManual(trainingBatchId),
       {
         method: "POST",
         headers: {
@@ -229,12 +209,8 @@ export class TrainingBatchApi {
     trainingBatchId: string,
   ): Promise<TrainingSession[]> {
     return this.api.request<TrainingSession[]>(
-      TrainingScheduleEndpoints.getByBatchId(
-        trainingBatchId,
-      ),
-      {
-        method: "GET",
-      },
+      TrainingScheduleEndpoints.getByBatchId(trainingBatchId),
+      { method: "GET" },
     );
   }
 
@@ -247,12 +223,8 @@ export class TrainingBatchApi {
     trainingBatchId: string,
   ): Promise<TrainingSession[]> {
     return this.api.request<TrainingSession[]>(
-      TrainingScheduleEndpoints.getParticipantSchedule(
-        trainingBatchId,
-      ),
-      {
-        method: "GET",
-      },
+      TrainingScheduleEndpoints.getParticipantSchedule(trainingBatchId),
+      { method: "GET" },
     );
   }
 
@@ -266,17 +238,13 @@ export class TrainingBatchApi {
     sessions: TrainingSession[],
   ): Promise<void> {
     await this.api.request<void>(
-      TrainingScheduleEndpoints.approve(
-        trainingBatchId,
-      ),
+      TrainingScheduleEndpoints.approve(trainingBatchId),
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: {
-          sessions,
-        },
+        body: { sessions },
       },
     );
   }

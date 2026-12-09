@@ -82,7 +82,6 @@ export default function TrainingScheduleManager({
       onCreateManual={createManualSchedule}
       onGetSchedule={getSchedule}
       onApprove={approveSchedule}
-      onClose={onClose}
-    />
+      onClose={onClose} generatedSessions={[]}    />
   );
 }

@@ -14,7 +14,6 @@ public class TrainingScheduleService : ITrainingScheduleService
     private readonly ApplicationDbContext _context;
     private readonly ICacheService _cacheService;
 
-    // Short cache because schedules may change frequently.
     private static readonly TimeSpan ScheduleCacheDuration =
         TimeSpan.FromSeconds(30);
 
@@ -46,11 +45,8 @@ public class TrainingScheduleService : ITrainingScheduleService
 
     private void InvalidateScheduleCache(Guid batchId)
     {
-        _cacheService.Remove(
-            GetRecommendationCacheKey(batchId));
-
-        _cacheService.Remove(
-            GetScheduleCacheKey(batchId));
+        _cacheService.Remove(GetRecommendationCacheKey(batchId));
+        _cacheService.Remove(GetScheduleCacheKey(batchId));
 
         _cacheService.Remove(
             $"{ScheduleCachePrefix}participant:{batchId}:");
@@ -63,12 +59,10 @@ public class TrainingScheduleService : ITrainingScheduleService
     public async Task<TrainingScheduleRecommendationDto>
         GetRecommendationAsync(Guid trainingBatchId)
     {
-        var cacheKey =
-            GetRecommendationCacheKey(trainingBatchId);
+        var cacheKey = GetRecommendationCacheKey(trainingBatchId);
 
         if (_cacheService.TryGet<TrainingScheduleRecommendationDto>(
-                cacheKey,
-                out var cached) &&
+                cacheKey, out var cached) &&
             cached is not null)
         {
             return cached;
@@ -80,44 +74,33 @@ public class TrainingScheduleService : ITrainingScheduleService
             .FirstOrDefaultAsync(x => x.Id == trainingBatchId);
 
         if (batch is null)
-        {
-            throw new KeyNotFoundException(
-                "Training batch not found.");
-        }
+            throw new KeyNotFoundException("Training batch not found.");
 
         ValidateBatch(batch);
 
         var requiredHours =
             (decimal)batch.TrainingProgram.DurationHours;
 
-        var startDate =
-            DateOnly.FromDateTime(batch.StartDate);
+        var startDate = DateOnly.FromDateTime(batch.StartDate);
+        var endDate = DateOnly.FromDateTime(batch.EndDate);
 
-        var endDate =
-            DateOnly.FromDateTime(batch.EndDate);
-
-        var availableDays =
-            GetAvailableTrainingDays(
-                startDate,
-                endDate,
-                batch.IncludeWeekends);
+        var availableDays = GetAvailableTrainingDays(
+            startDate,
+            endDate,
+            batch.IncludeWeekends);
 
         if (availableDays.Count == 0)
-        {
             throw new InvalidOperationException(
                 "No available training days within the selected period.");
-        }
 
-        var availableWeeks =
-            CalculateAvailableWeeks(
-                startDate,
-                endDate);
+        var availableWeeks = CalculateAvailableWeeks(
+            startDate,
+            endDate);
 
-        var recommendation =
-            CalculateRecommendation(
-                requiredHours,
-                availableDays.Count,
-                availableWeeks);
+        var recommendation = CalculateRecommendation(
+            requiredHours,
+            availableDays.Count,
+            availableWeeks);
 
         var result = new TrainingScheduleRecommendationDto
         {
@@ -152,7 +135,14 @@ public class TrainingScheduleService : ITrainingScheduleService
 
     // ============================================================
     // GENERATE TRAINING SCHEDULE PREVIEW
-    // Does not save or delete database sessions.
+    // Automatically calculates sessions based on:
+    // - Required training hours
+    // - Batch start and end dates
+    // - Selected training weekdays
+    // - Available calendar weeks
+    // - Training hours per day
+    //
+    // Preview only. Does not save to database.
     // ============================================================
 
     public async Task<IReadOnlyList<TrainingSessionDto>>
@@ -166,18 +156,18 @@ public class TrainingScheduleService : ITrainingScheduleService
             .FirstOrDefaultAsync(x => x.Id == trainingBatchId);
 
         if (batch is null)
-        {
-            throw new KeyNotFoundException(
-                "Training batch not found.");
-        }
+            throw new KeyNotFoundException("Training batch not found.");
 
         ValidateBatch(batch);
 
-        if (request.SessionsPerWeek < 1 ||
-            request.SessionsPerWeek > 7)
+        if (request is null)
+            throw new ArgumentNullException(nameof(request));
+
+        if (request.TrainingDays is null ||
+            request.TrainingDays.Count == 0)
         {
             throw new ArgumentException(
-                "Sessions per week must be between 1 and 7.");
+                "Select at least one training day.");
         }
 
         if (request.EndTime <= request.StartTime)
@@ -186,150 +176,242 @@ public class TrainingScheduleService : ITrainingScheduleService
                 "End time must be later than start time.");
         }
 
-        var requiredHours =
-            (decimal)batch.TrainingProgram.DurationHours;
+        var requiredHours = decimal.Round(
+            (decimal)batch.TrainingProgram.DurationHours,
+            2,
+            MidpointRounding.AwayFromZero);
 
-        var startDate =
-            DateOnly.FromDateTime(batch.StartDate);
+        var startDate = DateOnly.FromDateTime(batch.StartDate);
+        var endDate = DateOnly.FromDateTime(batch.EndDate);
 
-        var endDate =
-            DateOnly.FromDateTime(batch.EndDate);
+        // 1. VALIDATE SELECTED TRAINING DAYS
 
-        var availableDays =
-            GetAvailableTrainingDays(
-                startDate,
-                endDate,
-                request.IncludeWeekends);
+        var selectedDays = request.TrainingDays
+            .Distinct()
+            .ToHashSet();
 
-        if (availableDays.Count == 0)
+        if (selectedDays.Any(day =>
+                !Enum.IsDefined(typeof(DayOfWeek), day)))
         {
-            throw new InvalidOperationException(
-                "No available training days within the selected period.");
+            throw new ArgumentException(
+                "One or more selected training days are invalid.");
         }
 
-        // Calculate usable training hours per day.
-        var dailyTrainingHours =
-            CalculateDailyTrainingHours(
-                request.StartTime,
-                request.EndTime,
-                batch.BreakHours);
+        if (!request.IncludeWeekends)
+        {
+            selectedDays.Remove(DayOfWeek.Saturday);
+            selectedDays.Remove(DayOfWeek.Sunday);
+        }
+
+        if (selectedDays.Count == 0)
+        {
+            throw new ArgumentException(
+                "No valid training days were selected.");
+        }
+
+        // 2. GET AVAILABLE TRAINING DATES
+
+        var availableDates = new List<DateOnly>();
+
+        for (var date = startDate;
+             date <= endDate;
+             date = date.AddDays(1))
+        {
+            if (selectedDays.Contains(date.DayOfWeek))
+            {
+                availableDates.Add(date);
+            }
+        }
+
+        if (availableDates.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "No selected training days are available " +
+                "within the training batch period.");
+        }
+
+        // 3. GROUP AVAILABLE DATES BY CALENDAR WEEK
+
+        var weeklyDates = availableDates
+            .GroupBy(GetWeekKey)
+            .OrderBy(group => group.Key)
+            .Select(group => group.OrderBy(date => date).ToList())
+            .ToList();
+
+        var availableWeeks = weeklyDates.Count;
+
+        // 4. CALCULATE DAILY TRAINING HOURS
+
+        var clockHours = (decimal)(
+            request.EndTime.ToTimeSpan() -
+            request.StartTime.ToTimeSpan()).TotalHours;
+
+        var dailyTrainingHours = CalculateDailyTrainingHours(
+            request.StartTime,
+            request.EndTime,
+            batch.BreakHours);
 
         if (dailyTrainingHours <= 0)
         {
             throw new ArgumentException(
-                "The training duration after break time must be greater than zero.");
+                "Training duration after break time " +
+                "must be greater than zero.");
         }
 
-        // Determine the dates for the generated sessions.
-        var sessionDates =
-            SelectSessionDates(
-                availableDays,
-                request.SessionsPerWeek);
+        // 5. CALCULATE REQUIRED NUMBER OF SESSIONS
 
-        if (sessionDates.Count == 0)
+        // Ceiling is intentional here:
+        // Any remaining training hours require another session.
+
+        var requiredSessions = (int)Math.Ceiling(
+            requiredHours / dailyTrainingHours);
+
+        // 6. CALCULATE AVERAGE SESSIONS PER WEEK
+
+        var averageSessionsPerWeek =
+            (decimal)requiredSessions / availableWeeks;
+
+        // Standard rounding:
+        // .50 and above rounds up.
+
+        var recommendedSessionsPerWeek = (int)Math.Round(
+            averageSessionsPerWeek,
+            0,
+            MidpointRounding.AwayFromZero);
+
+        recommendedSessionsPerWeek = Math.Max(
+            1,
+            recommendedSessionsPerWeek);
+
+        // 7. VALIDATE AVAILABLE TRAINING DATES
+
+        if (requiredSessions > availableDates.Count)
         {
             throw new InvalidOperationException(
-                "Unable to generate training session dates.");
+                $"The selected training period only provides " +
+                $"{availableDates.Count} available sessions, " +
+                $"but {requiredSessions} sessions are required " +
+                $"to complete {requiredHours:0.##} hours. " +
+                "Extend the training period or select additional training days.");
         }
 
-        var maximumAvailableHours =
-            sessionDates.Count * dailyTrainingHours;
+        // 8. DISTRIBUTE SESSIONS ACROSS AVAILABLE WEEKS
 
-        if (maximumAvailableHours < requiredHours)
+        var sessionsPerWeek = new int[availableWeeks];
+
+        for (var i = 0; i < requiredSessions; i++)
         {
-            throw new InvalidOperationException(
-                $"The selected schedule can only provide " +
-                $"{maximumAvailableHours:0.##} training hours, " +
-                $"but {requiredHours:0.##} hours are required. " +
-                "Increase sessions per week, extend the training period, " +
-                "or increase the daily training hours.");
+            var selectedWeek = Enumerable
+                .Range(0, availableWeeks)
+                .Where(index =>
+                    sessionsPerWeek[index] < weeklyDates[index].Count)
+                .OrderBy(index =>
+                    sessionsPerWeek[index] >= recommendedSessionsPerWeek
+                        ? 1 : 0)
+                .ThenBy(index => sessionsPerWeek[index])
+                .ThenBy(index => index)
+                .FirstOrDefault(-1);
+
+            if (selectedWeek < 0)
+            {
+                throw new InvalidOperationException(
+                    "Unable to distribute the required sessions " +
+                    "within the selected training period.");
+            }
+
+            sessionsPerWeek[selectedWeek]++;
         }
+
+        // 9. SELECT SESSION DATES
+
+        var sessionDates = new List<DateOnly>();
+
+        for (var weekIndex = 0;
+             weekIndex < weeklyDates.Count;
+             weekIndex++)
+        {
+            var selectedCount = sessionsPerWeek[weekIndex];
+
+            sessionDates.AddRange(
+                weeklyDates[weekIndex].Take(selectedCount));
+        }
+
+        sessionDates = sessionDates
+            .OrderBy(date => date)
+            .ToList();
+
+        // 10. GENERATE SESSION PREVIEW
 
         var sessions = new List<TrainingSession>();
 
         decimal accumulatedHours = 0m;
-        var sessionNumber = 1;
 
         foreach (var date in sessionDates)
         {
             if (accumulatedHours >= requiredHours)
-            {
                 break;
-            }
 
             var remainingHours =
                 requiredHours - accumulatedHours;
 
-            var sessionDuration =
-                Math.Min(
-                    dailyTrainingHours,
-                    remainingHours);
+            var sessionDuration = decimal.Round(
+                Math.Min(dailyTrainingHours, remainingHours),
+                2,
+                MidpointRounding.AwayFromZero);
 
-            sessionDuration =
-                decimal.Round(
-                    sessionDuration,
-                    2,
-                    MidpointRounding.AwayFromZero);
+            // Include break time in the clock duration.
+            // The final session may be shorter than the others.
 
-            var sessionEndTime =
-                request.StartTime.AddHours(
-                    (double)sessionDuration);
+            var elapsedHours = Math.Min(
+                clockHours,
+                sessionDuration + batch.BreakHours);
+
+            var sessionEndTime = request.StartTime.AddHours(
+                (double)elapsedHours);
 
             var session = new TrainingSession
             {
                 Id = Guid.NewGuid(),
 
-                TrainingBatchId =
-                    batch.Id,
+                TrainingBatchId = batch.Id,
 
-                SessionNumber =
-                    sessionNumber,
+                SessionNumber = sessions.Count + 1,
 
-                SessionDate =
-                    DateTime.SpecifyKind(
-                        date.ToDateTime(request.StartTime),
-                        DateTimeKind.Utc),
+                SessionDate = DateTime.SpecifyKind(
+                    date.ToDateTime(request.StartTime),
+                    DateTimeKind.Utc),
 
-                StartTime =
-                    request.StartTime,
+                StartTime = request.StartTime,
 
-                EndTime =
-                    sessionEndTime,
+                EndTime = sessionEndTime,
 
-                DurationHours =
-                    sessionDuration,
+                DurationHours = sessionDuration,
 
-                Status =
-                    TrainingSessionStatus.Scheduled
+                Status = TrainingSessionStatus.Scheduled
             };
 
             sessions.Add(session);
 
             accumulatedHours += sessionDuration;
-            sessionNumber++;
         }
 
-        accumulatedHours =
-            decimal.Round(
-                accumulatedHours,
-                2,
-                MidpointRounding.AwayFromZero);
+        // 11. FINAL VALIDATION
 
-        var roundedRequiredHours =
-            decimal.Round(
-                requiredHours,
-                2,
-                MidpointRounding.AwayFromZero);
+        accumulatedHours = decimal.Round(
+            accumulatedHours,
+            2,
+            MidpointRounding.AwayFromZero);
 
-        if (accumulatedHours != roundedRequiredHours)
+        if (accumulatedHours != requiredHours)
         {
             throw new InvalidOperationException(
                 $"Unable to generate the complete training schedule. " +
                 $"Generated {accumulatedHours:0.##} hours out of " +
-                $"{roundedRequiredHours:0.##} required hours.");
+                $"{requiredHours:0.##} required hours.");
         }
 
-        // Preview only. Approval saves the official schedule.
+        // PREVIEW ONLY
+
         return sessions
             .OrderBy(x => x.SessionNumber)
             .Select(MapToDto)
@@ -343,22 +425,16 @@ public class TrainingScheduleService : ITrainingScheduleService
     private static void ValidateBatch(TrainingBatch batch)
     {
         if (batch.TrainingProgram is null)
-        {
             throw new InvalidOperationException(
                 "Training program associated with this batch was not found.");
-        }
 
         if (batch.TrainingProgram.DurationHours <= 0)
-        {
             throw new InvalidOperationException(
                 "Training program duration must be greater than zero.");
-        }
 
         if (batch.EndDate < batch.StartDate)
-        {
             throw new InvalidOperationException(
                 "Training end date cannot be earlier than start date.");
-        }
 
         if (batch.StartTime.HasValue &&
             batch.EndTime.HasValue &&
@@ -369,10 +445,8 @@ public class TrainingScheduleService : ITrainingScheduleService
         }
 
         if (batch.BreakHours < 0)
-        {
             throw new InvalidOperationException(
                 "Break hours cannot be negative.");
-        }
     }
 
     // ============================================================
@@ -403,10 +477,9 @@ public class TrainingScheduleService : ITrainingScheduleService
     {
         var dates = new List<DateOnly>();
 
-        for (
-            var date = startDate;
-            date <= endDate;
-            date = date.AddDays(1))
+        for (var date = startDate;
+             date <= endDate;
+             date = date.AddDays(1))
         {
             if (!includeWeekends &&
                 (date.DayOfWeek == DayOfWeek.Saturday ||
@@ -444,15 +517,12 @@ public class TrainingScheduleService : ITrainingScheduleService
             var estimatedSessionCount =
                 sessionsPerWeek * availableWeeks;
 
-            estimatedSessionCount =
-                Math.Min(
-                    estimatedSessionCount,
-                    availableDays);
+            estimatedSessionCount = Math.Min(
+                estimatedSessionCount,
+                availableDays);
 
             if (estimatedSessionCount <= 0)
-            {
                 continue;
-            }
 
             var hoursPerSession =
                 requiredHours / estimatedSessionCount;
@@ -486,21 +556,20 @@ public class TrainingScheduleService : ITrainingScheduleService
 
         if (candidates.Count == 0)
         {
-            var sessionCount =
-                Math.Min(
-                    availableDays,
-                    Math.Max(
-                        1,
-                        (int)Math.Ceiling(requiredHours / 8m)));
-
-            var sessionsPerWeek =
+            var sessionCount = Math.Min(
+                availableDays,
                 Math.Max(
                     1,
-                    (int)Math.Ceiling(
-                        (double)sessionCount / availableWeeks));
+                    (int)Math.Ceiling(requiredHours / 8m)));
 
-            sessionsPerWeek =
-                Math.Min(sessionsPerWeek, 7);
+            var sessionsPerWeek = Math.Max(
+                1,
+                (int)Math.Ceiling(
+                    (double)sessionCount / availableWeeks));
+
+            sessionsPerWeek = Math.Min(
+                sessionsPerWeek,
+                7);
 
             var hoursPerSession =
                 requiredHours / sessionCount;
@@ -548,14 +617,10 @@ public class TrainingScheduleService : ITrainingScheduleService
     private static double CalculateDurationScore(decimal hours)
     {
         if (hours >= 4m && hours <= 6m)
-        {
             return 0;
-        }
 
         if (hours < 4m)
-        {
             return (double)(4m - hours);
-        }
 
         return (double)(hours - 6m);
     }
@@ -569,9 +634,7 @@ public class TrainingScheduleService : ITrainingScheduleService
         int sessionsPerWeek)
     {
         if (availableDays.Count == 0)
-        {
             return [];
-        }
 
         var result = new List<DateOnly>();
 
@@ -587,12 +650,11 @@ public class TrainingScheduleService : ITrainingScheduleService
                 .ToList();
 
             if (days.Count == 0)
-            {
                 continue;
-            }
 
-            var count =
-                Math.Min(sessionsPerWeek, days.Count);
+            var count = Math.Min(
+                sessionsPerWeek,
+                days.Count);
 
             if (count == 1)
             {
@@ -614,9 +676,7 @@ public class TrainingScheduleService : ITrainingScheduleService
                 var selectedDate = days[index];
 
                 if (!result.Contains(selectedDate))
-                {
                     result.Add(selectedDate);
-                }
             }
         }
 
@@ -680,26 +740,20 @@ public class TrainingScheduleService : ITrainingScheduleService
         {
             Id = session.Id,
 
-            TrainingBatchId =
-                session.TrainingBatchId,
+            TrainingBatchId = session.TrainingBatchId,
 
-            SessionNumber =
-                session.SessionNumber,
+            SessionNumber = session.SessionNumber,
 
-            SessionDate =
-                DateOnly.FromDateTime(session.SessionDate),
+            SessionDate = DateOnly.FromDateTime(
+                session.SessionDate),
 
-            StartTime =
-                session.StartTime,
+            StartTime = session.StartTime,
 
-            EndTime =
-                session.EndTime,
+            EndTime = session.EndTime,
 
-            DurationHours =
-                session.DurationHours,
+            DurationHours = session.DurationHours,
 
-            Status =
-                session.Status
+            Status = session.Status
         };
     }
 
@@ -721,13 +775,10 @@ public class TrainingScheduleService : ITrainingScheduleService
     public async Task<IReadOnlyList<TrainingSessionDto>>
         GetScheduleAsync(Guid trainingBatchId)
     {
-        var cacheKey =
-            GetScheduleCacheKey(trainingBatchId);
+        var cacheKey = GetScheduleCacheKey(trainingBatchId);
 
-        if (_cacheService.TryGet<
-                IReadOnlyList<TrainingSessionDto>>(
-                cacheKey,
-                out var cached) &&
+        if (_cacheService.TryGet<IReadOnlyList<TrainingSessionDto>>(
+                cacheKey, out var cached) &&
             cached is not null)
         {
             return cached;
@@ -738,10 +789,7 @@ public class TrainingScheduleService : ITrainingScheduleService
             .AnyAsync(x => x.Id == trainingBatchId);
 
         if (!batchExists)
-        {
-            throw new KeyNotFoundException(
-                "Training batch not found.");
-        }
+            throw new KeyNotFoundException("Training batch not found.");
 
         var sessions = await _context.TrainingSessions
             .AsNoTracking()
@@ -763,7 +811,6 @@ public class TrainingScheduleService : ITrainingScheduleService
 
     // ============================================================
     // APPROVE TRAINING SCHEDULE
-    // Saves the official schedule and clears related caches.
     // ============================================================
 
     public async Task ApproveScheduleAsync(
@@ -775,24 +822,16 @@ public class TrainingScheduleService : ITrainingScheduleService
             .FirstOrDefaultAsync(x => x.Id == trainingBatchId);
 
         if (batch is null)
-        {
-            throw new KeyNotFoundException(
-                "Training batch not found.");
-        }
+            throw new KeyNotFoundException("Training batch not found.");
 
         if (sessions is null || sessions.Count == 0)
-        {
             throw new InvalidOperationException(
                 "Cannot approve a training schedule with no sessions.");
-        }
 
         if (batch.ScheduleStatus == TrainingScheduleStatus.Approved)
-        {
             throw new InvalidOperationException(
                 "Training schedule has already been approved.");
-        }
 
-        // Validate the session values before saving.
         var orderedSessions = sessions
             .OrderBy(x => x.SessionNumber)
             .ToList();
@@ -826,28 +865,21 @@ public class TrainingScheduleService : ITrainingScheduleService
             {
                 Id = Guid.NewGuid(),
 
-                TrainingBatchId =
-                    batch.Id,
+                TrainingBatchId = batch.Id,
 
-                SessionNumber =
-                    x.SessionNumber,
+                SessionNumber = x.SessionNumber,
 
-                SessionDate =
-                    DateTime.SpecifyKind(
-                        x.SessionDate.ToDateTime(x.StartTime),
-                        DateTimeKind.Utc),
+                SessionDate = DateTime.SpecifyKind(
+                    x.SessionDate.ToDateTime(x.StartTime),
+                    DateTimeKind.Utc),
 
-                StartTime =
-                    x.StartTime,
+                StartTime = x.StartTime,
 
-                EndTime =
-                    x.EndTime,
+                EndTime = x.EndTime,
 
-                DurationHours =
-                    x.DurationHours,
+                DurationHours = x.DurationHours,
 
-                Status =
-                    TrainingSessionStatus.Scheduled
+                Status = TrainingSessionStatus.Scheduled
             })
             .ToList();
 
@@ -859,13 +891,11 @@ public class TrainingScheduleService : ITrainingScheduleService
 
         await _context.SaveChangesAsync();
 
-        // Clear caches only after the database save succeeds.
         InvalidateScheduleCache(trainingBatchId);
     }
 
     // ============================================================
     // GET PARTICIPANT TRAINING SCHEDULE
-    // Checks enrollment before returning cached data.
     // ============================================================
 
     public async Task<IReadOnlyList<TrainingSessionDto>>
@@ -890,10 +920,8 @@ public class TrainingScheduleService : ITrainingScheduleService
             trainingBatchId,
             participantUserId);
 
-        if (_cacheService.TryGet<
-                IReadOnlyList<TrainingSessionDto>>(
-                cacheKey,
-                out var cached) &&
+        if (_cacheService.TryGet<IReadOnlyList<TrainingSessionDto>>(
+                cacheKey, out var cached) &&
             cached is not null)
         {
             return cached;
@@ -917,167 +945,181 @@ public class TrainingScheduleService : ITrainingScheduleService
         return result;
     }
 
-    
-public async Task<IReadOnlyList<TrainingSessionDto>>
-    CreateManualScheduleAsync(
-        CreateManualTrainingScheduleRequest request)
-{
-    if (request.Sessions is null || request.Sessions.Count == 0)
+    // ============================================================
+    // CREATE MANUAL TRAINING SCHEDULE
+    // ============================================================
+
+    public async Task<IReadOnlyList<TrainingSessionDto>>
+        CreateManualScheduleAsync(
+            CreateManualTrainingScheduleRequest request)
     {
-        throw new ArgumentException(
-            "At least one training session is required.");
-    }
-
-    var batch = await _context.TrainingBatches
-        .Include(x => x.TrainingProgram)
-        .Include(x => x.TrainingSessions)
-        .FirstOrDefaultAsync(x => x.Id == request.TrainingBatchId);
-
-    if (batch is null)
-    {
-        throw new KeyNotFoundException("Training batch not found.");
-    }
-
-    ValidateBatch(batch);
-
-    if (batch.ScheduleStatus == TrainingScheduleStatus.Approved)
-    {
-        throw new InvalidOperationException(
-            "The schedule is already approved. Use the schedule revision workflow.");
-    }
-
-    // Prevent replacing sessions that may already be used by attendance.
-    if (batch.TrainingSessions.Any())
-    {
-        throw new InvalidOperationException(
-            "This batch already has saved training sessions. " +
-            "Use the existing schedule revision workflow instead of creating duplicates.");
-    }
-
-    var batchStart = DateOnly.FromDateTime(batch.StartDate);
-    var batchEnd = DateOnly.FromDateTime(batch.EndDate);
-
-    var ordered = request.Sessions
-        .OrderBy(x => x.SessionDate)
-        .ThenBy(x => x.StartTime)
-        .ToList();
-
-    if (ordered.Any(x =>
-        x.SessionNumber <= 0 ||
-        x.DurationHours <= 0 ||
-        x.EndTime <= x.StartTime))
-    {
-        throw new ArgumentException(
-            "Each session must have a valid session number, duration, start time, and end time.");
-    }
-
-    if (ordered.Any(x =>
-        x.SessionDate < batchStart ||
-        x.SessionDate > batchEnd))
-    {
-        throw new ArgumentException(
-            "Every session date must be within the training batch period.");
-    }
-
-    if (ordered.Select(x => x.SessionNumber).Distinct().Count()
-        != ordered.Count)
-    {
-        throw new ArgumentException(
-            "Session numbers must be unique.");
-    }
-
-    // Check duration and overlaps, including nested overlapping times.
-    for (var i = 0; i < ordered.Count; i++)
-    {
-        var current = ordered[i];
-
-        var actualHours = (decimal)(
-            current.EndTime.ToTimeSpan() -
-            current.StartTime.ToTimeSpan()).TotalHours;
-
-        actualHours = decimal.Round(
-            actualHours, 2, MidpointRounding.AwayFromZero);
-
-        if (current.DurationHours != actualHours)
+        if (request.Sessions is null ||
+            request.Sessions.Count == 0)
         {
             throw new ArgumentException(
-                $"Session {current.SessionNumber} duration must match its start and end times.");
+                "At least one training session is required.");
         }
 
-        for (var j = i + 1; j < ordered.Count; j++)
+        var batch = await _context.TrainingBatches
+            .Include(x => x.TrainingProgram)
+            .Include(x => x.TrainingSessions)
+            .FirstOrDefaultAsync(
+                x => x.Id == request.TrainingBatchId);
+
+        if (batch is null)
+            throw new KeyNotFoundException("Training batch not found.");
+
+        ValidateBatch(batch);
+
+        if (batch.ScheduleStatus == TrainingScheduleStatus.Approved)
         {
-            var other = ordered[j];
+            throw new InvalidOperationException(
+                "The schedule is already approved. " +
+                "Use the schedule revision workflow.");
+        }
 
-            if (other.SessionDate != current.SessionDate)
-            {
-                break;
-            }
+        if (batch.TrainingSessions.Any())
+        {
+            throw new InvalidOperationException(
+                "This batch already has saved training sessions. " +
+                "Use the existing schedule revision workflow instead of creating duplicates.");
+        }
 
-            if (current.StartTime < other.EndTime &&
-                other.StartTime < current.EndTime)
+        var batchStart = DateOnly.FromDateTime(batch.StartDate);
+        var batchEnd = DateOnly.FromDateTime(batch.EndDate);
+
+        var ordered = request.Sessions
+            .OrderBy(x => x.SessionDate)
+            .ThenBy(x => x.StartTime)
+            .ToList();
+
+        if (ordered.Any(x =>
+                x.SessionNumber <= 0 ||
+                x.DurationHours <= 0 ||
+                x.EndTime <= x.StartTime))
+        {
+            throw new ArgumentException(
+                "Each session must have a valid session number, " +
+                "duration, start time, and end time.");
+        }
+
+        if (ordered.Any(x =>
+                x.SessionDate < batchStart ||
+                x.SessionDate > batchEnd))
+        {
+            throw new ArgumentException(
+                "Every session date must be within the training batch period.");
+        }
+
+        if (ordered.Select(x => x.SessionNumber).Distinct().Count()
+            != ordered.Count)
+        {
+            throw new ArgumentException(
+                "Session numbers must be unique.");
+        }
+
+        // Validate session durations and overlapping times.
+
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var current = ordered[i];
+
+            var actualHours = (decimal)(
+                current.EndTime.ToTimeSpan() -
+                current.StartTime.ToTimeSpan()).TotalHours;
+
+            actualHours = decimal.Round(
+                actualHours,
+                2,
+                MidpointRounding.AwayFromZero);
+
+            if (current.DurationHours != actualHours)
             {
                 throw new ArgumentException(
-                    $"Sessions {current.SessionNumber} and {other.SessionNumber} overlap.");
+                    $"Session {current.SessionNumber} duration " +
+                    "must match its start and end times.");
+            }
+
+            for (var j = i + 1; j < ordered.Count; j++)
+            {
+                var other = ordered[j];
+
+                if (other.SessionDate != current.SessionDate)
+                    break;
+
+                if (current.StartTime < other.EndTime &&
+                    other.StartTime < current.EndTime)
+                {
+                    throw new ArgumentException(
+                        $"Sessions {current.SessionNumber} and " +
+                        $"{other.SessionNumber} overlap.");
+                }
             }
         }
+
+        var totalHours = decimal.Round(
+            ordered.Sum(x => x.DurationHours),
+            2,
+            MidpointRounding.AwayFromZero);
+
+        var requiredHours = decimal.Round(
+            (decimal)batch.TrainingProgram.DurationHours,
+            2,
+            MidpointRounding.AwayFromZero);
+
+        if (totalHours != requiredHours)
+        {
+            throw new ArgumentException(
+                $"The sessions total {totalHours:0.##} hours, " +
+                $"but the training program requires " +
+                $"{requiredHours:0.##} hours.");
+        }
+
+        var entities = ordered
+            .Select(x => new TrainingSession
+            {
+                Id = Guid.NewGuid(),
+
+                TrainingBatchId = batch.Id,
+
+                SessionNumber = x.SessionNumber,
+
+                SessionDate = DateTime.SpecifyKind(
+                    x.SessionDate.ToDateTime(x.StartTime),
+                    DateTimeKind.Utc),
+
+                StartTime = x.StartTime,
+
+                EndTime = x.EndTime,
+
+                DurationHours = x.DurationHours,
+
+                Status = TrainingSessionStatus.Scheduled
+            })
+            .ToList();
+
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync();
+
+        try
+        {
+            await _context.TrainingSessions.AddRangeAsync(entities);
+
+            await _context.SaveChangesAsync();
+
+            await transaction.CommitAsync();
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+
+        InvalidateScheduleCache(batch.Id);
+
+        return entities
+            .OrderBy(x => x.SessionNumber)
+            .Select(MapToDto)
+            .ToList();
     }
-
-    var totalHours = decimal.Round(
-        ordered.Sum(x => x.DurationHours),
-        2,
-        MidpointRounding.AwayFromZero);
-
-    var requiredHours = decimal.Round(
-        (decimal)batch.TrainingProgram.DurationHours,
-        2,
-        MidpointRounding.AwayFromZero);
-
-    if (totalHours != requiredHours)
-    {
-        throw new ArgumentException(
-            $"The sessions total {totalHours:0.##} hours, " +
-            $"but the training program requires {requiredHours:0.##} hours.");
-    }
-
-    // Create actual TrainingSession model records.
-    var entities = ordered.Select(x => new TrainingSession
-    {
-        Id = Guid.NewGuid(),
-        TrainingBatchId = batch.Id,
-        SessionNumber = x.SessionNumber,
-        SessionDate = DateTime.SpecifyKind(
-            x.SessionDate.ToDateTime(x.StartTime),
-            DateTimeKind.Utc),
-        StartTime = x.StartTime,
-        EndTime = x.EndTime,
-        DurationHours = x.DurationHours,
-        Status = TrainingSessionStatus.Scheduled
-    }).ToList();
-
-    await using var transaction =
-        await _context.Database.BeginTransactionAsync();
-
-    try
-    {
-        await _context.TrainingSessions.AddRangeAsync(entities);
-
-        await _context.SaveChangesAsync();
-
-        await transaction.CommitAsync();
-    }
-    catch
-    {
-        await transaction.RollbackAsync();
-        throw;
-    }
-
-    // Invalidate cached schedules only after a successful save.
-    InvalidateScheduleCache(batch.Id);
-
-    return entities
-        .OrderBy(x => x.SessionNumber)
-        .Select(MapToDto)
-        .ToList();
-}
-
 }

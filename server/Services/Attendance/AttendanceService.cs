@@ -288,8 +288,10 @@ public async Task<Guid> OpenSessionAsync(
                 .ThenInclude(x => x.User)
             .Select(x => new AttendanceRecordDto(
                 x.Id,
+                 x.EnrollmentId,
                 x.Enrollment.ParticipantProfile.User.FullName,
                 x.TimeIn,
+               
                 x.TimeOut,
                 x.Status.ToString(),
                 x.Method ?? string.Empty))
@@ -636,6 +638,7 @@ public async Task<Guid> OpenSessionAsync(
                 .ThenInclude(x => x.User)
             .Select(x => new AttendanceRecordDto(
                 x.Id,
+                 x.EnrollmentId,
                 x.Enrollment.ParticipantProfile.User.FullName,
                 x.TimeIn,
                 x.TimeOut,

@@ -42,7 +42,12 @@ export function useTrainingBatches(
   const [scheduleRecommendation, setScheduleRecommendation] =
     useState<TrainingScheduleRecommendation | null>(null);
 
+  // Saved sessions from the database
   const [trainingSessions, setTrainingSessions] =
+    useState<TrainingSession[]>([]);
+
+  // Generated preview sessions (not yet saved)
+  const [generatedSessions, setGeneratedSessions] =
     useState<TrainingSession[]>([]);
 
   // =========================================================
@@ -336,6 +341,7 @@ export function useTrainingBatches(
           setSelectedBatch(null);
           setScheduleRecommendation(null);
           setTrainingSessions([]);
+          setGeneratedSessions([]);
           setScheduleError(null);
         }
 
@@ -410,7 +416,9 @@ export function useTrainingBatches(
   // GENERATE AUTOMATIC SCHEDULE PREVIEW
   // POST /api/training-batches/{id}/schedule/generate
   //
-  // Preview only. Backend does not save generated sessions.
+  // Preview only.
+  // Uses selected training days and time range.
+  // Backend does not save generated sessions.
   // =========================================================
 
   const generateSchedule = useCallback(
@@ -422,6 +430,9 @@ export function useTrainingBatches(
         setIsGeneratingSchedule(true);
         setScheduleError(null);
 
+        // Clear previous preview before generating again.
+        setGeneratedSessions([]);
+
         const result =
           await trainingBatchApi.generateSchedule(
             trainingBatchId,
@@ -432,7 +443,8 @@ export function useTrainingBatches(
           ? result
           : [];
 
-        setTrainingSessions(sessions);
+        // Store generated preview separately.
+        setGeneratedSessions(sessions);
 
         return sessions;
       } catch (error) {
@@ -447,7 +459,7 @@ export function useTrainingBatches(
             : "Unable to generate training schedule.",
         );
 
-        setTrainingSessions([]);
+        setGeneratedSessions([]);
 
         return null;
       } finally {
@@ -458,11 +470,19 @@ export function useTrainingBatches(
   );
 
   // =========================================================
+  // CLEAR GENERATED SCHEDULE PREVIEW
+  // =========================================================
+
+  const clearGeneratedSchedule = useCallback(() => {
+    setGeneratedSessions([]);
+    setScheduleError(null);
+  }, []);
+
+  // =========================================================
   // CREATE MANUAL TRAINING SCHEDULE
   // POST /api/training-batches/{id}/schedule/manual/preview
   //
-  // IMPORTANT:
-  // Despite the endpoint name, the backend saves sessions.
+  // Current backend behavior saves manual sessions.
   // Admin only.
   // =========================================================
 
@@ -485,12 +505,11 @@ export function useTrainingBatches(
           ? result
           : [];
 
+        // Manual sessions are already saved by the backend.
         setTrainingSessions(sessions);
 
-        // The manual schedule has been saved.
-        // Reload the batch's current recommendation if needed
-        // separately; do not replace the saved sessions with
-        // generated preview sessions.
+        // A previous automatic preview is no longer current.
+        setGeneratedSessions([]);
 
         return sessions;
       } catch (error) {
@@ -610,6 +629,9 @@ export function useTrainingBatches(
   // =========================================================
   // APPROVE TRAINING SCHEDULE
   // POST /api/training-batches/{id}/schedule/approve
+  //
+  // Approves generated preview sessions.
+  // After approval, reloads persisted sessions.
   // =========================================================
 
   const approveSchedule = useCallback(
@@ -621,13 +643,23 @@ export function useTrainingBatches(
         setIsApprovingSchedule(true);
         setScheduleError(null);
 
+        if (!sessions.length) {
+          setScheduleError(
+            "There are no training sessions to approve.",
+          );
+
+          return false;
+        }
+
         await trainingBatchApi.approveSchedule(
           trainingBatchId,
           sessions,
         );
 
-        // Approval recreates the database sessions.
-        // Reload to obtain their actual persisted IDs.
+        // Clear preview after successful approval.
+        setGeneratedSessions([]);
+
+        // Reload saved sessions to obtain persisted IDs.
         const approvedSessions =
           await getSchedule(trainingBatchId);
 
@@ -637,8 +669,7 @@ export function useTrainingBatches(
           );
         }
 
-        // The approval API call succeeded even if reloading
-        // the saved sessions failed.
+        // The approval API call succeeded even if reloading failed.
         return true;
       } catch (error) {
         console.error(
@@ -680,6 +711,7 @@ export function useTrainingBatches(
     setSelectedBatch(null);
     setScheduleRecommendation(null);
     setTrainingSessions([]);
+    setGeneratedSessions([]);
 
     setIsLoading(false);
     setIsCreating(false);
@@ -704,7 +736,12 @@ export function useTrainingBatches(
     batches,
     selectedBatch,
     scheduleRecommendation,
+
+    // SAVED SESSIONS
     trainingSessions,
+
+    // GENERATED PREVIEW SESSIONS
+    generatedSessions,
 
     // SETTERS
     setSelectedBatch,
@@ -736,6 +773,7 @@ export function useTrainingBatches(
     // TRAINING SCHEDULE ACTIONS
     getScheduleRecommendation,
     generateSchedule,
+    clearGeneratedSchedule,
     createManualSchedule,
     getSchedule,
     getParticipantSchedule,

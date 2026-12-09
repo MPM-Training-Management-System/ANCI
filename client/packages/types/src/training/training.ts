@@ -221,11 +221,20 @@ export interface TrainingScheduleRecommendation {
 // GENERATE TRAINING SCHEDULE REQUEST
 // ==========================================
 
+export type TrainingDay =
+  | "Sunday"
+  | "Monday"
+  | "Tuesday"
+  | "Wednesday"
+  | "Thursday"
+  | "Friday"
+  | "Saturday";
+
 export interface GenerateTrainingScheduleRequest {
-  sessionsPerWeek: number;
-  startTime: string;
-  endTime: string;
+  startTime: string;       // HH:mm:ss
+  endTime: string;         // HH:mm:ss
   includeWeekends: boolean;
+  trainingDays: TrainingDay[];
 }
 
 // ==========================================

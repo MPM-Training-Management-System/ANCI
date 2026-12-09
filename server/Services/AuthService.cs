@@ -686,62 +686,91 @@ public class AuthService : IAuthService
     // =========================================================
     // LOGIN
     // =========================================================
+// =========================================================
+// LOGIN
+// =========================================================
 
-    public async Task<LoginResponse> LoginAsync(LoginRequest request)
+public async Task<LoginResponse> LoginAsync(LoginRequest request)
+{
+    var email = request.Email.Trim().ToLowerInvariant();
+
+    var user = await _db.Users
+        .FirstOrDefaultAsync(x => x.Email == email);
+
+    // =====================================================
+    // CHECK EMAIL AND PASSWORD
+    // =====================================================
+
+    if (user is null)
     {
-        var email = request.Email.Trim().ToLowerInvariant();
-
-        var user = await _db.Users
-            .FirstOrDefaultAsync(x => x.Email == email);
-
-        if (user is null)
-        {
-            throw new UnauthorizedAccessException(
-                "Invalid email or password.");
-        }
-
-        var passwordValid = _passwordService.VerifyPassword(
-            request.Password,
-            user.PasswordHash);
-
-        if (!passwordValid)
-        {
-            throw new UnauthorizedAccessException(
-                "Invalid email or password.");
-        }
-
-        // =====================================================
-        // EMAIL VERIFICATION
-        // =====================================================
-
-        if (!user.IsEmailVerified)
-        {
-            throw new UnauthorizedAccessException(
-                "Please verify your email address before logging in.");
-        }
-
-        // =====================================================
-        // JWT
-        // =====================================================
-
-        var jwt = _jwtService.GenerateToken(user);
-
-        return new LoginResponse
-        {
-            Token = jwt.Token,
-            ExpiresAt = jwt.ExpiresAt,
-
-            User = new UserLoginDto
-            {
-                Id = user.Id,
-                UserCode = user.UserCode,
-                FullName = user.FullName,
-                Email = user.Email,
-                Role = user.Role.ToString(),
-                Status = user.Status.ToString()
-            }
-        };
+        throw new UnauthorizedAccessException(
+            "Invalid email or password.");
     }
+
+    var passwordValid = _passwordService.VerifyPassword(
+        request.Password,
+        user.PasswordHash);
+
+    if (!passwordValid)
+    {
+        throw new UnauthorizedAccessException(
+            "Invalid email or password.");
+    }
+
+    // =====================================================
+    // CHECK EMAIL VERIFICATION
+    // =====================================================
+
+    if (!user.IsEmailVerified)
+    {
+        throw new UnauthorizedAccessException(
+            "Your email address is not verified. Please verify your email address before logging in.");
+    }
+
+    // =====================================================
+    // CHECK ACCOUNT APPROVAL STATUS
+    // =====================================================
+
+    if (user.Status == UserStatus.Pending)
+    {
+        throw new UnauthorizedAccessException(
+            "Your account is currently pending approval. Please wait for the administrator to approve your account before logging in.");
+    }
+
+    if (user.Status == UserStatus.Rejected)
+    {
+        throw new UnauthorizedAccessException(
+            "Your account registration has been rejected. Please contact the administrator for assistance.");
+    }
+
+    if (user.Status != UserStatus.Active)
+    {
+        throw new UnauthorizedAccessException(
+            "Your account is currently inactive. Please contact the administrator.");
+    }
+
+    // =====================================================
+    // GENERATE JWT
+    // =====================================================
+
+    var jwt = _jwtService.GenerateToken(user);
+
+    return new LoginResponse
+    {
+        Token = jwt.Token,
+        ExpiresAt = jwt.ExpiresAt,
+
+        User = new UserLoginDto
+        {
+            Id = user.Id,
+            UserCode = user.UserCode,
+            FullName = user.FullName,
+            Email = user.Email,
+            Role = user.Role.ToString(),
+            Status = user.Status.ToString()
+        }
+    };
+}
 
     // =========================================================
     // FORGOT PASSWORD

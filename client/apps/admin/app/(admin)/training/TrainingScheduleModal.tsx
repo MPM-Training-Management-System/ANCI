@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 
 import type {
   TrainingBatch,
@@ -9,7 +10,9 @@ import type {
   GenerateTrainingScheduleRequest,
   CreateManualTrainingScheduleRequest,
   TrainingSession,
+  TrainingDay,
 } from "@repo/types";
+
 import { Button } from "@repo/ui/index";
 
 type ManualSessionInput =
@@ -20,7 +23,9 @@ type ScheduleMode = "automatic" | "manual";
 type TrainingScheduleModalProps = {
   batch: TrainingBatch | null;
   recommendation: TrainingScheduleRecommendation | null;
+
   sessions: TrainingSession[];
+  generatedSessions: TrainingSession[];
 
   isLoading: boolean;
   isGenerating: boolean;
@@ -54,6 +59,20 @@ type TrainingScheduleModalProps = {
   onClose: () => void;
 };
 
+const TRAINING_DAYS: {
+  label: string;
+  value: TrainingDay;
+  weekend: boolean;
+}[] = [
+  { label: "Monday", value: "Monday", weekend: false },
+  { label: "Tuesday", value: "Tuesday", weekend: false },
+  { label: "Wednesday", value: "Wednesday", weekend: false },
+  { label: "Thursday", value: "Thursday", weekend: false },
+  { label: "Friday", value: "Friday", weekend: false },
+  { label: "Saturday", value: "Saturday", weekend: true },
+  { label: "Sunday", value: "Sunday", weekend: true },
+];
+
 function formatDate(value: string | undefined | null) {
   if (!value) return "-";
 
@@ -72,6 +91,7 @@ function formatDate(value: string | undefined | null) {
 
 function formatTime(value: string | undefined | null) {
   if (!value) return "-";
+
   return value.length >= 5 ? value.slice(0, 5) : value;
 }
 
@@ -114,6 +134,7 @@ export default function TrainingScheduleModal({
   batch,
   recommendation,
   sessions,
+  generatedSessions,
   isLoading,
   isGenerating,
   isCreatingManualSchedule,
@@ -127,47 +148,193 @@ export default function TrainingScheduleModal({
 }: TrainingScheduleModalProps) {
   const [mode, setMode] = useState<ScheduleMode>("automatic");
 
-  const [sessionsPerWeek, setSessionsPerWeek] = useState(3);
+  // Normalize incoming props.
+  const savedSessions = Array.isArray(sessions) ? sessions : [];
+  const incomingPreview = Array.isArray(generatedSessions)
+    ? generatedSessions
+    : [];
+
+  // Keep the generated preview locally.
+  const [localGeneratedSessions, setLocalGeneratedSessions] =
+    useState<TrainingSession[]>([]);
+
+  // Keep the saved sessions locally after manual creation or approval.
+  const [localSavedSessions, setLocalSavedSessions] =
+    useState<TrainingSession[]>([]);
+
+  // Automatic schedule settings.
   const [startTime, setStartTime] = useState("08:00");
   const [endTime, setEndTime] = useState("17:00");
-  const [includeWeekends, setIncludeWeekends] = useState(false);
 
+  const [trainingDays, setTrainingDays] = useState<TrainingDay[]>([
+    "Thursday",
+  ]);
+
+  // Manual schedule settings.
   const [manualSessions, setManualSessions] = useState<
     ManualSessionInput[]
   >([createEmptyManualSession(1)]);
 
+  // Confirmation states.
+  const [confirmManualSave, setConfirmManualSave] = useState(false);
+  const [confirmApprove, setConfirmApprove] = useState(false);
+
+  // UI states.
   const [isApproving, setIsApproving] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [localSuccess, setLocalSuccess] = useState<string | null>(null);
 
+  // Sync saved sessions from the parent.
+  useEffect(() => {
+    setLocalSavedSessions(savedSessions);
+  }, [sessions]);
+
+  // Sync generated sessions from the parent.
+  useEffect(() => {
+    if (incomingPreview.length > 0) {
+      setLocalGeneratedSessions(incomingPreview);
+    }
+  }, [generatedSessions]);
+
+  // Load recommendation and saved schedule when the batch changes.
   useEffect(() => {
     if (!batch?.id) return;
 
+    setLocalGeneratedSessions([]);
+    setLocalError(null);
+    setLocalSuccess(null);
+    setConfirmApprove(false);
+
     void onLoadRecommendation(batch.id);
-    void onGetSchedule(batch.id);
-  }, [batch?.id, onLoadRecommendation, onGetSchedule]);
 
-  useEffect(() => {
-    if (!recommendation) return;
-
-    setSessionsPerWeek(
-      Math.max(
-        1,
-        Math.min(
-          7,
-          recommendation.recommendedSessionsPerWeek || 3,
-        ),
-      ),
-    );
-  }, [recommendation]);
+    void onGetSchedule(batch.id).then((result) => {
+      if (result) {
+        setLocalSavedSessions(result);
+      }
+    });
+  }, [batch?.id]);
 
   if (!batch) return null;
 
-  const hasExistingSessions = sessions.length > 0;
+  // =========================================================
+  // DERIVED DATA
+  // =========================================================
+
+  const hasExistingSessions = localSavedSessions.length > 0;
+
+  const previewSessions = localGeneratedSessions.length > 0
+    ? localGeneratedSessions
+    : incomingPreview;
+
+  const hasGeneratedSessions = previewSessions.length > 0;
+
+  const displayedSessions = hasGeneratedSessions
+    ? previewSessions
+    : localSavedSessions;
+
+  const sessionsToApprove = displayedSessions;
+
+  const isWeekendSelected = trainingDays.some(
+    (day) => day === "Saturday" || day === "Sunday",
+  );
 
   const manualTotalHours = manualSessions.reduce(
     (total, session) => total + (session.durationHours || 0),
     0,
   );
+
+  const displayedTotalHours = displayedSessions.reduce(
+    (total, session) => total + (session.durationHours || 0),
+    0,
+  );
+
+  // =========================================================
+  // TRAINING DAY SELECTION
+  // =========================================================
+
+  const handleTrainingDayToggle = (day: TrainingDay) => {
+    setTrainingDays((current) => {
+      if (current.includes(day)) {
+        return current.filter((item) => item !== day);
+      }
+
+      return [...current, day];
+    });
+
+    setLocalError(null);
+    setLocalSuccess(null);
+    setConfirmApprove(false);
+  };
+
+  // =========================================================
+  // AUTOMATIC SCHEDULE GENERATION
+  // =========================================================
+
+  const handleGenerate = async () => {
+    setLocalError(null);
+    setLocalSuccess(null);
+    setConfirmApprove(false);
+
+    // Remove the previous preview before generating again.
+    setLocalGeneratedSessions([]);
+
+    if (trainingDays.length === 0) {
+      setLocalError("Select at least one training day.");
+      return;
+    }
+
+    if (!startTime || !endTime || endTime <= startTime) {
+      setLocalError("End time must be later than start time.");
+      return;
+    }
+
+    const dailyHours = calculateDurationHours(
+      startTime,
+      endTime,
+    );
+
+    if (dailyHours <= 0) {
+      setLocalError("Please provide a valid training duration.");
+      return;
+    }
+
+    const request: GenerateTrainingScheduleRequest = {
+      startTime: `${startTime}:00`,
+      endTime: `${endTime}:00`,
+      includeWeekends: isWeekendSelected,
+      trainingDays,
+    };
+
+    try {
+      const result = await onGenerate(batch.id, request);
+
+      if (!result || result.length === 0) {
+        setLocalError(
+          "No sessions were generated. Please check the training dates, selected days, and required hours.",
+        );
+        return;
+      }
+
+      // Store the generated sessions locally.
+      setLocalGeneratedSessions(result);
+
+      setLocalSuccess(
+        `${result.length} training sessions generated successfully. Review the preview below and approve the schedule when ready.`,
+      );
+
+      setConfirmApprove(false);
+    } catch (err) {
+      setLocalError(
+        err instanceof Error
+          ? err.message
+          : "Failed to generate the training schedule.",
+      );
+    }
+  };
+
+  // =========================================================
+  // MANUAL SESSION MANAGEMENT
+  // =========================================================
 
   const updateManualSession = (
     index: number,
@@ -191,6 +358,8 @@ export default function TrainingScheduleModal({
     );
 
     setLocalError(null);
+    setLocalSuccess(null);
+    setConfirmManualSave(false);
   };
 
   const handleAddManualSession = () => {
@@ -200,6 +369,7 @@ export default function TrainingScheduleModal({
     ]);
 
     setLocalError(null);
+    setConfirmManualSave(false);
   };
 
   const handleRemoveManualSession = (index: number) => {
@@ -213,66 +383,48 @@ export default function TrainingScheduleModal({
     );
 
     setLocalError(null);
+    setConfirmManualSave(false);
   };
 
-  const handleGenerate = async () => {
-    setLocalError(null);
+  // =========================================================
+  // MANUAL SCHEDULE VALIDATION
+  // =========================================================
 
-    if (sessionsPerWeek < 1 || sessionsPerWeek > 7) {
-      setLocalError("Sessions per week must be between 1 and 7.");
-      return;
-    }
-
-    if (!startTime || !endTime || endTime <= startTime) {
-      setLocalError("End time must be later than start time.");
-      return;
-    }
-
-    await onGenerate(batch.id, {
-      sessionsPerWeek,
-      startTime: `${startTime}:00`,
-      endTime: `${endTime}:00`,
-      includeWeekends,
-    });
-  };
-
-  const handleCreateManual = async () => {
-    setLocalError(null);
-
+  const validateManualSchedule = (): boolean => {
     if (hasExistingSessions) {
       setLocalError(
         "Sessions already exist for this batch. Manual schedule creation is only available before sessions are saved.",
       );
-      return;
+      return false;
     }
 
     if (manualSessions.length === 0) {
       setLocalError("Add at least one training session.");
-      return;
+      return false;
     }
 
     const seenDates = new Set<string>();
 
-    for (let index = 0; index < manualSessions.length; index++) {
-      const session = manualSessions[index];
-
+    for (const session of manualSessions) {
       if (!session.sessionDate) {
-        setLocalError(`Select a date for Session ${session.sessionNumber}.`);
-        return;
+        setLocalError(
+          `Select a date for Session ${session.sessionNumber}.`,
+        );
+        return false;
       }
 
       if (!session.startTime || !session.endTime) {
         setLocalError(
           `Select the start and end times for Session ${session.sessionNumber}.`,
         );
-        return;
+        return false;
       }
 
       if (session.endTime <= session.startTime) {
         setLocalError(
           `End time must be later than start time for Session ${session.sessionNumber}.`,
         );
-        return;
+        return false;
       }
 
       const calculatedHours = calculateDurationHours(
@@ -284,17 +436,17 @@ export default function TrainingScheduleModal({
         setLocalError(
           `Session ${session.sessionNumber} must have a valid duration.`,
         );
-        return;
+        return false;
       }
 
-      const dateTimeKey = `${session.sessionDate}|${session.startTime}|${session.endTime}`;
-
-      if (seenDates.has(dateTimeKey)) {
-        setLocalError("Duplicate sessions were detected.");
-        return;
+      if (seenDates.has(session.sessionDate)) {
+        setLocalError(
+          `Multiple sessions are scheduled on ${formatDate(session.sessionDate)}. Please review the dates.`,
+        );
+        return false;
       }
 
-      seenDates.add(dateTimeKey);
+      seenDates.add(session.sessionDate);
     }
 
     const totalRequiredHours = recommendation?.requiredHours;
@@ -303,18 +455,32 @@ export default function TrainingScheduleModal({
       totalRequiredHours != null &&
       Math.abs(manualTotalHours - totalRequiredHours) > 0.01
     ) {
-      const confirmed = window.confirm(
-        `Your manual schedule totals ${manualTotalHours} hours, but this batch requires ${totalRequiredHours} hours. Continue and let the server validate the schedule?`,
+      setLocalError(
+        `Your manual schedule totals ${manualTotalHours.toFixed(2)} hours, but this batch requires ${totalRequiredHours} hours. Adjust the session durations before saving.`,
       );
-
-      if (!confirmed) return;
+      return false;
     }
 
-    const confirmed = window.confirm(
-      "Save this manual schedule? The sessions will be saved immediately, but the schedule will not be approved yet.",
-    );
+    return true;
+  };
 
-    if (!confirmed) return;
+  // =========================================================
+  // CREATE MANUAL SCHEDULE
+  // =========================================================
+
+  const handleCreateManual = async () => {
+    setLocalError(null);
+    setLocalSuccess(null);
+
+    if (!validateManualSchedule()) {
+      setConfirmManualSave(false);
+      return;
+    }
+
+    if (!confirmManualSave) {
+      setConfirmManualSave(true);
+      return;
+    }
 
     const request: CreateManualTrainingScheduleRequest = {
       trainingBatchId: batch.id,
@@ -330,45 +496,96 @@ export default function TrainingScheduleModal({
       })),
     };
 
-    const createdSessions = await onCreateManual(batch.id, request);
+    try {
+      const createdSessions = await onCreateManual(
+        batch.id,
+        request,
+      );
 
-    if (createdSessions) {
-      setLocalError(null);
-      alert(
+      if (!createdSessions || createdSessions.length === 0) {
+        setLocalError("Failed to create the manual schedule.");
+        return;
+      }
+
+      setLocalSavedSessions(createdSessions);
+      setLocalGeneratedSessions([]);
+      setConfirmManualSave(false);
+
+      setLocalSuccess(
         "Manual schedule saved successfully. Review the sessions and approve the schedule when ready.",
+      );
+    } catch (err) {
+      setLocalError(
+        err instanceof Error
+          ? err.message
+          : "Failed to save the manual schedule.",
       );
     }
   };
 
+  // =========================================================
+  // APPROVE SCHEDULE
+  // =========================================================
+
   const handleApprove = async () => {
-    if (sessions.length === 0) {
-      setLocalError("Create or generate a schedule first.");
+    setLocalError(null);
+    setLocalSuccess(null);
+
+    if (sessionsToApprove.length === 0) {
+      setLocalError("Generate or create a schedule first.");
       return;
     }
 
-    const confirmed = window.confirm(
-      "Approve this training schedule? Make sure the sessions are correct before proceeding.",
-    );
-
-    if (!confirmed) return;
+    if (!confirmApprove) {
+      setConfirmApprove(true);
+      return;
+    }
 
     setIsApproving(true);
-    setLocalError(null);
 
     try {
-      const success = await onApprove(batch.id, sessions);
+      const success = await onApprove(
+        batch.id,
+        sessionsToApprove,
+      );
 
-      if (success) {
-        alert("Training schedule approved successfully.");
+      if (!success) {
+        setLocalError("Failed to approve the training schedule.");
+        return;
       }
+
+      setConfirmApprove(false);
+      setLocalGeneratedSessions([]);
+
+      // Refresh saved sessions after approval.
+      const refreshedSessions = await onGetSchedule(batch.id);
+
+      if (refreshedSessions) {
+        setLocalSavedSessions(refreshedSessions);
+      }
+
+      setLocalSuccess(
+        "Training schedule approved successfully.",
+      );
+    } catch (err) {
+      setLocalError(
+        err instanceof Error
+          ? err.message
+          : "Failed to approve the training schedule.",
+      );
     } finally {
       setIsApproving(false);
     }
   };
 
+  // =========================================================
+  // UI
+  // =========================================================
+
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-3 sm:p-6">
       <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+
         {/* HEADER */}
         <div className="flex shrink-0 items-start justify-between border-b border-[#e7e9ec] px-5 py-4 sm:px-6">
           <div className="min-w-0">
@@ -386,7 +603,7 @@ export default function TrainingScheduleModal({
           </div>
 
           <Button
-          variant="outline"
+            variant="outline"
             onClick={onClose}
             aria-label="Close schedule modal"
             className="ml-3 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-lg text-gray-500 transition hover:bg-gray-200"
@@ -398,9 +615,18 @@ export default function TrainingScheduleModal({
         {/* BODY */}
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
           <div className="space-y-5">
+
+            {/* ERRORS */}
             {(error || localError) && (
               <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
                 {localError || error}
+              </div>
+            )}
+
+            {/* SUCCESS */}
+            {localSuccess && (
+              <div className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-xs text-green-700">
+                {localSuccess}
               </div>
             )}
 
@@ -411,9 +637,10 @@ export default function TrainingScheduleModal({
                   <h3 className="text-sm font-bold text-gray-800">
                     Schedule Recommendation
                   </h3>
+
                   <p className="mt-1 text-xs text-gray-500">
-                    Review the training hours and available dates before
-                    creating the schedule.
+                    Review the required training hours and available
+                    training period.
                   </p>
                 </div>
 
@@ -430,32 +657,37 @@ export default function TrainingScheduleModal({
                     label="Required Hours"
                     value={`${recommendation.requiredHours} hrs`}
                   />
+
                   <InfoCard
                     label="Available Weeks"
                     value={String(recommendation.availableWeeks)}
                   />
+
                   <InfoCard
-                    label="Sessions / Week"
-                    value={String(
-                      recommendation.recommendedSessionsPerWeek,
-                    )}
+                    label="Recommended Sessions / Week"
+                    value={String(recommendation.recommendedSessionsPerWeek)}
                   />
+
                   <InfoCard
                     label="Hours / Session"
                     value={`${recommendation.recommendedHoursPerSession} hrs`}
                   />
+
                   <InfoCard
                     label="Weekly Hours"
                     value={`${recommendation.estimatedWeeklyHours} hrs`}
                   />
+
                   <InfoCard
                     label="Estimated Sessions"
                     value={String(recommendation.estimatedSessionCount)}
                   />
+
                   <InfoCard
                     label="Start Date"
                     value={formatDate(recommendation.startDate)}
                   />
+
                   <InfoCard
                     label="End Date"
                     value={formatDate(recommendation.endDate)}
@@ -471,10 +703,13 @@ export default function TrainingScheduleModal({
             {/* MODE SELECTOR */}
             <div className="grid grid-cols-2 gap-2 rounded-xl bg-gray-100 p-1">
               <button
-      
+                type="button"
                 onClick={() => {
                   setMode("automatic");
                   setLocalError(null);
+                  setLocalSuccess(null);
+                  setConfirmManualSave(false);
+                  setConfirmApprove(false);
                 }}
                 className={`rounded-lg px-4 py-3 text-xs font-semibold transition ${
                   mode === "automatic"
@@ -486,10 +721,13 @@ export default function TrainingScheduleModal({
               </button>
 
               <button
-
+                type="button"
                 onClick={() => {
                   setMode("manual");
                   setLocalError(null);
+                  setLocalSuccess(null);
+                  setConfirmManualSave(false);
+                  setConfirmApprove(false);
                 }}
                 className={`rounded-lg px-4 py-3 text-xs font-semibold transition ${
                   mode === "manual"
@@ -506,76 +744,133 @@ export default function TrainingScheduleModal({
               <section className="rounded-2xl border border-[#e7e9ec] p-4 sm:p-5">
                 <div>
                   <h3 className="text-sm font-bold text-gray-800">
-                    Generate Schedule
+                    Generate Automatic Schedule
                   </h3>
+
                   <p className="mt-1 text-xs text-gray-500">
-                    Let the system generate sessions using your selected
-                    frequency and training hours.
+                    Select your training days and daily training hours.
+                    The system will calculate the required sessions
+                    based on the batch duration and required hours.
                   </p>
                 </div>
 
-                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <Field label="Sessions per Week">
-                    <input
-                      type="number"
-                      min={1}
-                      max={7}
-                      value={sessionsPerWeek}
-                      onChange={(event) =>
-                        setSessionsPerWeek(Number(event.target.value))
-                      }
-                      className="input"
-                    />
-                  </Field>
+                {/* TRAINING DAYS */}
+                <div className="mt-5">
+                  <div className="mb-2 flex items-center justify-between">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-gray-500">
+                      Select Training Days
+                    </p>
 
-                  <Field label="Start Time">
+                    <span className="text-[10px] text-gray-400">
+                      {trainingDays.length} selected
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                    {TRAINING_DAYS.map((day) => {
+                      const selected = trainingDays.includes(day.value);
+
+                      return (
+                        <button
+                          key={day.value}
+                          type="button"
+                          onClick={() => handleTrainingDayToggle(day.value)}
+                          disabled={isGenerating}
+                          className={`rounded-xl border px-3 py-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                            selected
+                              ? "border-[#002b5c] bg-[#002b5c] text-white"
+                              : "border-[#e7e9ec] bg-white text-gray-600 hover:bg-gray-50"
+                          }`}
+                        >
+                          {day.label}
+
+                          {day.weekend && (
+                            <span
+                              className={`mt-1 block text-[9px] ${
+                                selected ? "text-blue-100" : "text-gray-400"
+                              }`}
+                            >
+                              Weekend
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* TIME SETTINGS */}
+                <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field label="Daily Start Time">
                     <input
                       type="time"
                       value={startTime}
-                      onChange={(event) => setStartTime(event.target.value)}
+                      disabled={isGenerating}
+                      onChange={(event) => {
+                        setStartTime(event.target.value);
+                        setLocalError(null);
+                      }}
                       className="input"
                     />
                   </Field>
 
-                  <Field label="End Time">
+                  <Field label="Daily End Time">
                     <input
                       type="time"
                       value={endTime}
-                      onChange={(event) => setEndTime(event.target.value)}
+                      disabled={isGenerating}
+                      onChange={(event) => {
+                        setEndTime(event.target.value);
+                        setLocalError(null);
+                      }}
                       className="input"
                     />
                   </Field>
+                </div>
 
-                  <label className="flex min-h-[68px] cursor-pointer items-center gap-3 rounded-xl border border-[#e7e9ec] px-3 py-3">
-                    <input
-                      type="checkbox"
-                      checked={includeWeekends}
-                      onChange={(event) =>
-                        setIncludeWeekends(event.target.checked)
-                      }
-                      className="h-4 w-4"
-                    />
-                    <span>
-                      <span className="block text-xs font-semibold text-gray-700">
-                        Include weekends
-                      </span>
-                      <span className="block text-[10px] text-gray-400">
-                        Allow Saturday and Sunday sessions
-                      </span>
-                    </span>
-                  </label>
+                {/* SCHEDULE INFORMATION */}
+                <div className="mt-4 rounded-xl bg-gray-50 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">
+                    Selected Schedule
+                  </p>
+
+                  <p className="mt-1 text-xs font-semibold text-gray-700">
+                    {trainingDays.length > 0
+                      ? TRAINING_DAYS
+                          .filter((day) => trainingDays.includes(day.value))
+                          .map((day) => day.label)
+                          .join(", ")
+                      : "No training days selected"}
+                  </p>
+
+                  <p className="mt-1 text-[10px] text-gray-500">
+                    {startTime} - {endTime}
+                  </p>
+
+                  <p className="mt-1 text-[10px] text-gray-500">
+                    Weekend sessions: {isWeekendSelected ? "Included" : "Not included"}
+                  </p>
                 </div>
 
                 <div className="mt-4 flex justify-end">
                   <Button
-    
-                    disabled={isGenerating}
+                    disabled={
+                      isGenerating ||
+                      trainingDays.length === 0 ||
+                      !startTime ||
+                      !endTime
+                    }
                     onClick={() => void handleGenerate()}
                     className="rounded-xl bg-[#191c1e] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {isGenerating ? "Generating..." : "Generate Schedule"}
                   </Button>
                 </div>
+
+                <p className="mt-3 text-[10px] leading-5 text-gray-500">
+                  Generating a schedule only creates a preview. No sessions
+                  are saved until the schedule is approved.
+                </p>
               </section>
             )}
 
@@ -587,16 +882,14 @@ export default function TrainingScheduleModal({
                     <h3 className="text-sm font-bold text-gray-800">
                       Create Manual Schedule
                     </h3>
+
                     <p className="mt-1 text-xs text-gray-500">
                       Add each session and set its date and training hours.
                     </p>
                   </div>
 
                   <Button
-        
-                    disabled={
-                      isCreatingManualSchedule || hasExistingSessions
-                    }
+                    disabled={isCreatingManualSchedule || hasExistingSessions}
                     onClick={handleAddManualSession}
                     className="rounded-xl border border-[#e7e9ec] px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                   >
@@ -625,11 +918,8 @@ export default function TrainingScheduleModal({
 
                             {manualSessions.length > 1 && (
                               <Button
-                        
                                 disabled={isCreatingManualSchedule}
-                                onClick={() =>
-                                  handleRemoveManualSession(index)
-                                }
+                                onClick={() => handleRemoveManualSession(index)}
                                 className="text-[10px] font-semibold text-red-600 hover:text-red-700 disabled:opacity-50"
                               >
                                 Remove
@@ -642,14 +932,8 @@ export default function TrainingScheduleModal({
                               <input
                                 type="date"
                                 value={session.sessionDate}
-                                min={
-                                  recommendation?.startDate?.slice(0, 10) ||
-                                  undefined
-                                }
-                                max={
-                                  recommendation?.endDate?.slice(0, 10) ||
-                                  undefined
-                                }
+                                min={recommendation?.startDate?.slice(0, 10) || undefined}
+                                max={recommendation?.endDate?.slice(0, 10) || undefined}
                                 disabled={isCreatingManualSchedule}
                                 onChange={(event) =>
                                   updateManualSession(index, {
@@ -692,6 +976,7 @@ export default function TrainingScheduleModal({
                               <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">
                                 Duration
                               </p>
+
                               <p className="mt-1 text-sm font-bold text-gray-800">
                                 {session.durationHours} hrs
                               </p>
@@ -706,9 +991,11 @@ export default function TrainingScheduleModal({
                         <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">
                           Total Manual Hours
                         </p>
+
                         <p className="mt-1 text-lg font-bold text-gray-900">
                           {manualTotalHours.toFixed(2)} hrs
                         </p>
+
                         {recommendation && (
                           <p className="mt-1 text-[10px] text-gray-500">
                             Required: {recommendation.requiredHours} hrs
@@ -717,7 +1004,6 @@ export default function TrainingScheduleModal({
                       </div>
 
                       <Button
-               
                         disabled={
                           isCreatingManualSchedule ||
                           isLoading ||
@@ -728,14 +1014,36 @@ export default function TrainingScheduleModal({
                       >
                         {isCreatingManualSchedule
                           ? "Saving Schedule..."
-                          : "Save Manual Schedule"}
+                          : confirmManualSave
+                            ? "Confirm & Save Schedule"
+                            : "Save Manual Schedule"}
                       </Button>
                     </div>
 
+                    {confirmManualSave && (
+                      <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                        <p className="text-xs font-semibold text-amber-900">
+                          Confirm manual schedule creation
+                        </p>
+
+                        <p className="mt-1 text-[11px] text-amber-800">
+                          The sessions will be saved immediately, but the
+                          schedule will remain unapproved.
+                        </p>
+
+                        <button
+                          type="button"
+                          onClick={() => setConfirmManualSave(false)}
+                          className="mt-2 text-[10px] font-semibold text-amber-900 underline"
+                        >
+                          Cancel confirmation
+                        </button>
+                      </div>
+                    )}
+
                     <p className="mt-3 text-[10px] leading-5 text-gray-500">
                       Saving creates the sessions immediately. It does not
-                      approve the schedule. Check the dates and hours before
-                      saving.
+                      approve the schedule. Check the dates and hours before saving.
                     </p>
                   </>
                 )}
@@ -749,68 +1057,137 @@ export default function TrainingScheduleModal({
                   <h3 className="text-sm font-bold text-gray-800">
                     Schedule Sessions
                   </h3>
+
                   <p className="mt-1 text-xs text-gray-500">
-                    {sessions.length} session
-                    {sessions.length === 1 ? "" : "s"} currently loaded.
+                    {displayedSessions.length} session
+                    {displayedSessions.length === 1 ? "" : "s"} currently displayed.
                   </p>
+
+                  {hasGeneratedSessions && (
+                    <span className="mt-2 inline-flex rounded-full bg-blue-50 px-2.5 py-1 text-[9px] font-bold text-blue-700">
+                      GENERATED PREVIEW — NOT SAVED
+                    </span>
+                  )}
+
+                  {!hasGeneratedSessions && hasExistingSessions && (
+                    <span className="mt-2 inline-flex rounded-full bg-gray-100 px-2.5 py-1 text-[9px] font-bold text-gray-600">
+                      SAVED SCHEDULE
+                    </span>
+                  )}
                 </div>
 
-                {sessions.length > 0 && (
+                {/* APPROVE BUTTON */}
+                {displayedSessions.length > 0 && (
                   <Button
-          
-                    disabled={isApproving}
+                    disabled={isApproving || isLoading || isGenerating}
                     onClick={() => void handleApprove()}
                     className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {isApproving ? "Approving..." : "Approve Schedule"}
+                    {isApproving
+                      ? "Approving..."
+                      : confirmApprove
+                        ? "Confirm Approval"
+                        : "Approve Schedule"}
                   </Button>
                 )}
               </div>
 
-              {sessions.length === 0 ? (
+              {/* APPROVAL CONFIRMATION */}
+              {confirmApprove && (
+                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                  <p className="text-xs font-semibold text-amber-900">
+                    Confirm schedule approval
+                  </p>
+
+                  <p className="mt-1 text-[11px] text-amber-800">
+                    Please verify all session dates and hours. Approving
+                    will save or finalize the schedule in the database.
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => setConfirmApprove(false)}
+                    className="mt-2 text-[10px] font-semibold text-amber-900 underline"
+                  >
+                    Cancel confirmation
+                  </button>
+                </div>
+              )}
+
+              {displayedSessions.length === 0 ? (
                 <div className="mt-4 rounded-xl border border-dashed border-gray-300 p-8 text-center">
                   <p className="text-xs font-semibold text-gray-600">
                     No sessions available
                   </p>
+
                   <p className="mt-1 text-[11px] text-gray-400">
                     Generate a schedule or create one manually.
                   </p>
                 </div>
               ) : (
-                <div className="mt-4 overflow-x-auto rounded-xl border border-[#e7e9ec]">
-                  <table className="w-full min-w-[700px] text-left">
-                    <thead className="bg-gray-50">
-                      <tr>
-                        <Th>Session</Th>
-                        <Th>Date</Th>
-                        <Th>Start</Th>
-                        <Th>End</Th>
-                        <Th>Duration</Th>
-                        <Th>Status</Th>
-                      </tr>
-                    </thead>
-
-                    <tbody>
-                      {sessions.map((session) => (
-                        <tr
-                          key={session.id}
-                          className="border-t border-[#eef0f2]"
-                        >
-                          <Td>#{session.sessionNumber}</Td>
-                          <Td>{formatDate(session.sessionDate)}</Td>
-                          <Td>{formatTime(session.startTime)}</Td>
-                          <Td>{formatTime(session.endTime)}</Td>
-                          <Td>{session.durationHours} hrs</Td>
-                          <Td>
-                            <span className="inline-flex rounded-full bg-gray-100 px-2 py-1 text-[9px] font-bold text-gray-600">
-                              {session.status}
-                            </span>
-                          </Td>
+                <>
+                  <div className="mt-4 overflow-x-auto rounded-xl border border-[#e7e9ec]">
+                    <table className="w-full min-w-[700px] text-left">
+                      <thead className="bg-gray-50">
+                        <tr>
+                          <Th>Session</Th>
+                          <Th>Date</Th>
+                          <Th>Start</Th>
+                          <Th>End</Th>
+                          <Th>Duration</Th>
+                          <Th>Status</Th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+
+                      <tbody>
+                        {displayedSessions.map((session, index) => (
+                          <tr
+                            key={
+                              session.id ||
+                              `${session.sessionNumber}-${session.sessionDate}-${index}`
+                            }
+                            className="border-t border-[#eef0f2]"
+                          >
+                            <Td>#{session.sessionNumber}</Td>
+                            <Td>{formatDate(session.sessionDate)}</Td>
+                            <Td>{formatTime(session.startTime)}</Td>
+                            <Td>{formatTime(session.endTime)}</Td>
+                            <Td>{session.durationHours} hrs</Td>
+                            <Td>
+                              <span className="inline-flex rounded-full bg-gray-100 px-2 py-1 text-[9px] font-bold text-gray-600">
+                                {session.status || "Preview"}
+                              </span>
+                            </Td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="mt-4 flex flex-col gap-2 rounded-xl bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">
+                        Total Scheduled Hours
+                      </p>
+
+                      <p className="mt-1 text-lg font-bold text-gray-900">
+                        {displayedTotalHours.toFixed(2)} hrs
+                      </p>
+                    </div>
+
+                    {recommendation && (
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">
+                          Required Training Hours
+                        </p>
+
+                        <p className="mt-1 text-sm font-bold text-gray-800">
+                          {recommendation.requiredHours} hrs
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
             </section>
           </div>
@@ -819,7 +1196,6 @@ export default function TrainingScheduleModal({
         {/* FOOTER */}
         <div className="flex shrink-0 justify-end border-t border-[#e7e9ec] px-5 py-4 sm:px-6">
           <Button
-    
             onClick={onClose}
             className="rounded-xl border border-[#e7e9ec] px-5 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
           >
@@ -866,7 +1242,10 @@ function InfoCard({
       <p className="text-[9px] font-bold uppercase tracking-wide text-gray-400">
         {label}
       </p>
-      <p className="mt-1 text-sm font-bold text-gray-800">{value}</p>
+
+      <p className="mt-1 text-sm font-bold text-gray-800">
+        {value}
+      </p>
     </div>
   );
 }
@@ -876,19 +1255,20 @@ function Field({
   children,
 }: {
   label: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <label className="block">
       <span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wide text-gray-400">
         {label}
       </span>
+
       {children}
     </label>
   );
 }
 
-function Th({ children }: { children: React.ReactNode }) {
+function Th({ children }: { children: ReactNode }) {
   return (
     <th className="px-4 py-3 text-[10px] font-bold uppercase tracking-wide text-gray-400">
       {children}
@@ -896,8 +1276,10 @@ function Th({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Td({ children }: { children: React.ReactNode }) {
+function Td({ children }: { children: ReactNode }) {
   return (
-    <td className="px-4 py-3 text-xs text-gray-700">{children}</td>
+    <td className="px-4 py-3 text-xs text-gray-700">
+      {children}
+    </td>
   );
 }
