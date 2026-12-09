@@ -3,8 +3,9 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import Link from "next/link";
 import {
   ChevronDown,
   LogOut,
@@ -34,6 +35,11 @@ export default function NavbarProfile() {
   const router = useRouter();
 
   const [showLogoutAlert, setShowLogoutAlert] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const handleLogout = () => {
     auth.logout();
@@ -149,15 +155,25 @@ export default function NavbarProfile() {
 
           <DropdownMenuSeparator />
 
-          <DropdownMenuItem className="cursor-pointer rounded-lg py-2.5">
-            <User className="mr-2 h-4 w-4 shrink-0" />
-            <span>Profile</span>
-          </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+  <Link
+    href="/setting"
+    className="flex cursor-pointer items-center rounded-lg py-2.5"
+  >
+    <User className="mr-2 h-4 w-4 shrink-0" />
+    <span>Profile</span>
+  </Link>
+</DropdownMenuItem>
 
-          <DropdownMenuItem className="cursor-pointer rounded-lg py-2.5">
-            <Settings className="mr-2 h-4 w-4 shrink-0" />
-            <span>Settings</span>
-          </DropdownMenuItem>
+<DropdownMenuItem asChild>
+  <Link
+    href="/setting"
+    className="flex cursor-pointer items-center rounded-lg py-2.5"
+  >
+    <Settings className="mr-2 h-4 w-4 shrink-0" />
+    <span>Settings</span>
+  </Link>
+</DropdownMenuItem>
 
           <DropdownMenuSeparator />
 
@@ -174,55 +190,58 @@ export default function NavbarProfile() {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {/* Logout Confirmation Alert */}
-      {showLogoutAlert && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-md">
-            <Alert
-              variant="warning"
-              className="rounded-2xl border-yellow-200 bg-white p-5 shadow-2xl sm:p-6"
-            >
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-yellow-100">
-                  <AlertTriangle className="h-5 w-5 text-yellow-700" />
+      {/* Centered Logout Confirmation Modal */}
+      {showLogoutAlert &&
+        mounted &&
+        createPortal(
+          <div className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]">
+            <div className="w-full max-w-md">
+              <Alert
+                variant="warning"
+                className="rounded-2xl border-yellow-200 bg-white p-5 shadow-2xl sm:p-6"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-yellow-100">
+                    <AlertTriangle className="h-5 w-5 text-yellow-700" />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <AlertTitle className="text-base text-gray-900">
+                      Confirm Logout
+                    </AlertTitle>
+
+                    <AlertDescription className="mt-2 text-sm text-gray-600">
+                      Are you sure you want to log out of your
+                      trainer account? You will need to log in
+                      again to access your trainer dashboard.
+                    </AlertDescription>
+                  </div>
                 </div>
 
-                <div className="min-w-0 flex-1">
-                  <AlertTitle className="text-base text-gray-900">
-                    Confirm Logout
-                  </AlertTitle>
+                <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowLogoutAlert(false)}
+                    className="w-full rounded-lg sm:w-auto"
+                  >
+                    Cancel
+                  </Button>
 
-                  <AlertDescription className="mt-2 text-sm text-gray-600">
-                    Are you sure you want to log out of your
-                    trainer account? You will need to log in
-                    again to access your trainer dashboard.
-                  </AlertDescription>
+                  <Button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full rounded-lg bg-red-600 text-white hover:bg-red-700"
+                  >
+                    <LogOut className="mr-2 h-4 w-4" />
+                    Yes, Logout
+                  </Button>
                 </div>
-              </div>
-
-              <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowLogoutAlert(false)}
-                  className="w-full rounded-lg sm:w-auto"
-                >
-                  Cancel
-                </Button>
-
-                <Button
-                  type="button"
-                  onClick={handleLogout}
-                  className="w-full rounded-lg bg-red-600 text-white hover:bg-red-700 sm:w-auto"
-                >
-                  <LogOut className="mr-2 h-4 w-4" />
-                  Yes, Logout
-                </Button>
-              </div>
-            </Alert>
-          </div>
-        </div>
-      )}
+              </Alert>
+            </div>
+          </div>,
+          document.body
+        )}
     </>
   );
 }

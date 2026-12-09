@@ -177,84 +177,84 @@ function LoginForm() {
   };
 
   // ==========================================================
-  // GOOGLE DESKTOP LOGIN
-  // ==========================================================
+// GOOGLE DESKTOP LOGIN
+// ==========================================================
 
-  const handleGoogleLogin = async () => {
-    if (isLoading) return;
+const handleGoogleLogin = async () => {
+  console.log("[Google Login] Button clicked");
 
-    setIsDesktopGoogleLoading(true);
+  if (isDesktopGoogleLoading || isGoogleApiLoading) {
+    console.log("[Google Login] Already processing");
+    return;
+  }
 
-    try {
-      // Ensure Electron bridge is available.
-      if (!window.electronAPI?.googleLogin) {
-        notify.error(
-          "Google Desktop authentication is unavailable. Please open ANCI through the desktop application."
-        );
+  if (!window.electronAPI?.googleLogin) {
+    console.error("[Google Login] Electron API unavailable");
 
-        return;
-      }
+    notify.error(
+      "Google Desktop authentication is unavailable. Please open ANCI through the desktop application."
+    );
 
-      // Open Google authentication in the default browser.
-      const response = await window.electronAPI.googleLogin();
+    return;
+  }
 
-      if (!response?.idToken) {
-        notify.error(
-          "Google did not return a valid authentication token."
-        );
+  setIsDesktopGoogleLoading(true);
 
-        return;
-      }
+  try {
+    console.log("[Google Login] Starting Electron authentication");
 
-      // Send Google ID token to ASP.NET Core backend.
-      const data = await googleLogin({
-        idToken: response.idToken,
-      });
+    const response = await window.electronAPI.googleLogin();
 
-      if (!data) {
-        notify.error(
-          "Unable to continue with Google. Please try again."
-        );
+    console.log("[Google Login] Electron response:", response);
 
-        return;
-      }
-
-      // Check if Google account requires registration.
-      if (data.requiresRegistration || data.isNewUser) {
-        notify.error(
-          "Your Google account is not registered. Please contact the administrator."
-        );
-
-        return;
-      }
-
-      // GoogleLoginResponse contains nested LoginResponse.
-      if (!data.login?.token || !data.login?.user) {
-        notify.error(
-          "Google authentication did not return a valid login session."
-        );
-
-        return;
-      }
-
-      // Save JWT and validate administrator access.
-      saveSession(data.login);
-    } catch (error) {
-      console.error(
-        "ELECTRON GOOGLE LOGIN ERROR:",
-        error
+    if (!response?.idToken) {
+      throw new Error(
+        "Google did not return a valid authentication token."
       );
-
-      notify.error(
-        error instanceof Error
-          ? error.message
-          : "Google authentication failed. Please try again."
-      );
-    } finally {
-      setIsDesktopGoogleLoading(false);
     }
-  };
 
+    console.log("[Google Login] Sending token to backend");
+
+    const data = await googleLogin({
+      idToken: response.idToken,
+    });
+
+    console.log("[Google Login] Backend response:", data);
+
+    if (!data) {
+      throw new Error(
+        "Unable to authenticate with Google."
+      );
+    }
+
+    if (data.requiresRegistration || data.isNewUser) {
+      notify.error(
+        "Your Google account is not registered. Please contact the administrator."
+      );
+      return;
+    }
+
+    if (!data.login?.token || !data.login?.user) {
+      throw new Error(
+        "Google authentication did not return a valid login session."
+      );
+    }
+
+    saveSession(data.login);
+
+  } catch (error) {
+    console.error("[Google Login] Error:", error);
+
+    notify.error(
+      error instanceof Error
+        ? error.message
+        : "Google authentication failed."
+    );
+
+  } finally {
+    setIsDesktopGoogleLoading(false);
+  }
+};
   // ==========================================================
   // UI
   // ==========================================================

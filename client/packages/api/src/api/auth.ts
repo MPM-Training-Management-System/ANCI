@@ -189,16 +189,45 @@ async register(
   // VALID ID IMAGE
   // =========================================================
 
-  if (request.validIdImage) {
+ // PROFILE IMAGE
+if (request.profileImage) {
+  const image = request.profileImage as any;
+
+  if (image.file instanceof Blob) {
+    // Web
     formData.append(
-      "ValidIdImage",
-      request.validIdImage as any
+      "ProfileImage",
+      image.file,
+      image.name
     );
   } else {
-    console.error(
-      "❌ ValidIdImage is missing from registration request."
+    // React Native
+    formData.append(
+      "ProfileImage",
+      image as any
     );
   }
+}
+
+// VALID ID IMAGE
+if (request.validIdImage) {
+  const image = request.validIdImage as any;
+
+  if (image.file instanceof Blob) {
+    // Web
+    formData.append(
+      "ValidIdImage",
+      image.file,
+      image.name
+    );
+  } else {
+    // React Native
+    formData.append(
+      "ValidIdImage",
+      image as any
+    );
+  }
+}
 
   // =========================================================
   // DEBUG - SAFE FIELD CHECK

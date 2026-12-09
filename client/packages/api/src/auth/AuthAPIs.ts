@@ -24,6 +24,7 @@ type RegistrationImage = {
   uri: string;
   name: string;
   type: string;
+    file?: Blob;
 };
 
 export class AuthAPIs {
@@ -86,20 +87,36 @@ export class AuthAPIs {
 
     // Append Expo / React Native image objects.
     const appendImage = (
-      key: string,
-      image?: RegistrationImage | null
-    ) => {
-      if (!image) return;
+  key: string,
+  image?: RegistrationImage | null
+) => {
+  if (!image) return;
 
-      formData.append(
-        key,
-        {
-          uri: image.uri,
-          name: image.name,
-          type: image.type,
-        } as unknown as Blob
-      );
-    };
+  // WEB: Upload the actual browser File
+  if (
+    image.file &&
+    typeof Blob !== "undefined" &&
+    image.file instanceof Blob
+  ) {
+    formData.append(
+      key,
+      image.file,
+      image.name
+    );
+
+    return;
+  }
+
+  // MOBILE: Preserve React Native image format
+  formData.append(
+    key,
+    {
+      uri: image.uri,
+      name: image.name,
+      type: image.type,
+    } as unknown as Blob
+  );
+};
 
     // ------------------------------------------
     // GOOGLE AUTHENTICATION

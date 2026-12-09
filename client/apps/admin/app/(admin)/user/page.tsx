@@ -29,13 +29,14 @@ import { useAdminUsers } from "@repo/hooks";
 import { UserDetailsModal } from "./components/UserDetailsModal";
 import { EditUserModal } from "./components/EditUserModal";
 import { StatusModal } from "./components/StatusModal";
-import { adminUserApi } from "@/lib/api";
+import { adminUserApi, authApi } from "@/lib/api";
 
 import { useUserManagement } from "@/hooks/UserHooks";
+import { RegisterParticipantModal } from "./components/RegisterParticipantModal";
 
 import { columns } from "./columns";
 import type { UserTableMeta } from "./columns";
-import { GraduationCap, RotateCcw, UserCheck, UserRound, UsersRound } from "lucide-react";
+import { GraduationCap, RotateCcw, UserCheck, UserPlus, UserRound, UsersRound } from "lucide-react";
 
 type ModalType =
   | "view"
@@ -91,6 +92,8 @@ export default function UserManagementPage() {
 } = useUserManagement();
 
 
+const [showRegisterModal, setShowRegisterModal] = useState(false);
+
   const tableMeta: UserTableMeta = {
     onView: handleView,
     onEdit: handleEdit,
@@ -145,20 +148,30 @@ const handleStatCardClick = (
         description="Manage participant and trainer accounts."
         badge="Admin Workspace"
         icon={<UsersRound className="h-5 w-5" />}
-         actions={
-                  <Button
-                    type="button"
-                    onClick={handleRefresh}
-                    disabled={isLoading}
-                  >
-                    <RotateCcw
-                      className={`h-4 w-4 ${
-                        isLoading ? "animate-spin" : ""
-                      }`}
-                    />
-                    Refresh
-                  </Button>
-                }
+        actions={
+  <div className="flex items-center gap-2">
+    <Button
+      type="button"
+      onClick={() => setShowRegisterModal(true)}
+    >
+      <UserPlus className="mr-2 h-4 w-4" />
+      Add Participant
+    </Button>
+
+    <Button
+      type="button"
+      onClick={handleRefresh}
+      disabled={isLoading}
+    >
+      <RotateCcw
+        className={`h-4 w-4 ${
+          isLoading ? "animate-spin" : ""
+        }`}
+      />
+      Refresh
+    </Button>
+  </div>
+}
       />
 
       {error && (
@@ -410,6 +423,21 @@ const handleStatCardClick = (
           }
         />
       )}
+
+      {showRegisterModal && (
+  <RegisterParticipantModal
+    authApi={authApi}
+    onClose={() => setShowRegisterModal(false)}
+    onSuccess={() => {
+      setShowRegisterModal(false);
+      handleRefresh();
+      setNotification({
+        type: "success",
+        message: "Participant registered successfully!",
+      });
+    }}
+  />
+)}
     </div>
   );
 }
