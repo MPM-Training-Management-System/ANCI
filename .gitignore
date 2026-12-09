@@ -100,3 +100,23 @@ Thumbs.db
 server/appsettings.json
 server/appsettings.*.json
 !server/appsettings.example.json
+
+
+
+# ============================================================
+# Desktop Electron - Sensitive files
+# ============================================================
+
+# Google OAuth credentials / desktop configuration
+client/apps/desktop/src/main.js
+
+# Local desktop environment files
+client/apps/desktop/.env
+client/apps/desktop/.env.*
+
+# ============================================================
+# Electron generated files
+# ============================================================
+
+client/apps/desktop/dist/
+client/apps/desktop/resources/admin-server/
