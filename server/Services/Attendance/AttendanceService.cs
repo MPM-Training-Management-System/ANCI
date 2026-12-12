@@ -240,72 +240,301 @@ public async Task<Guid> OpenSessionAsync(
     // GET ATTENDANCE SESSION
     // =========================================================
 
-    public async Task<IEnumerable<AttendanceRecordDto>> GetSessionAsync(
-        Guid sessionId,
-        Guid userId)
+   
+public async Task<IEnumerable<AttendanceRecordDto>> GetSessionAsync(
+    Guid sessionId,
+    Guid userId)
+{
+    var session = await _context.AttendanceSessions
+        .Include(x => x.TrainingBatch)
+            .ThenInclude(x => x.TrainerAssignments)
+            .ThenInclude(x => x.TrainerProfile)
+        .FirstOrDefaultAsync(x => x.Id == sessionId);
+
+    if (session is null)
+        throw new KeyNotFoundException(
+            "Attendance session not found.");
+
+    var isTrainer = session.TrainingBatch.TrainerAssignments.Any(x =>
+        x.IsActive &&
+        x.TrainerProfile.UserId == userId);
+
+    var isAdmin = await _context.Users.AnyAsync(x =>
+        x.Id == userId &&
+        x.Role == UserRole.Admin);
+
+    var participantEnrollmentId = await _context.Enrollments
+        .Where(x =>
+            x.TrainingBatchId == session.TrainingBatchId &&
+            x.ParticipantProfile.UserId == userId &&
+            x.Status == EnrollmentStatus.Approved)
+        .Select(x => (Guid?)x.Id)
+        .FirstOrDefaultAsync();
+
+    var isParticipant = participantEnrollmentId.HasValue;
+
+    if (!isTrainer && !isAdmin && !isParticipant)
+        throw new UnauthorizedAccessException(
+            "You are not authorized to view this attendance session.");
+
+    var cacheKey =
+        $"{AttendanceCachePrefix}session:{sessionId}";
+
+    List<AttendanceRecordDto> records;
+
+    if (!_cache.TryGet<List<AttendanceRecordDto>>(
+            cacheKey,
+            out var cachedRecords) ||
+        cachedRecords is null)
     {
-        var session = await _context.AttendanceSessions
-            .Include(x => x.TrainingBatch)
-                .ThenInclude(x => x.TrainerAssignments)
-                .ThenInclude(x => x.TrainerProfile)
-            .FirstOrDefaultAsync(x => x.Id == sessionId);
+        // Get all approved participants enrolled in this batch.
+        var enrollments = await _context.Enrollments
+            .AsNoTracking()
+            .Where(x =>
+                x.TrainingBatchId == session.TrainingBatchId &&
+                x.Status == EnrollmentStatus.Approved)
+            .Select(x => new
+            {
+                EnrollmentId = x.Id,
+                ParticipantName =
+                    x.ParticipantProfile.User.FullName
+            })
+            .OrderBy(x => x.ParticipantName)
+            .ToListAsync();
 
-        if (session is null)
-            throw new KeyNotFoundException(
-                "Attendance session not found.");
+        // Get attendance records for this specific session.
+        var attendanceRecords = await _context.AttendanceRecords
+            .AsNoTracking()
+            .Where(x => x.AttendanceSessionId == sessionId)
+            .Select(x => new
+            {
+                x.Id,
+                x.EnrollmentId,
+                x.TimeIn,
+                x.TimeOut,
+                Status = x.Status.ToString(),
+                Method = x.Method ?? string.Empty
+            })
+            .ToListAsync();
 
-        var isTrainer = session.TrainingBatch.TrainerAssignments.Any(x =>
+        var attendanceLookup = attendanceRecords
+            .ToDictionary(x => x.EnrollmentId);
+
+        // Include every approved enrollment, even without a record.
+        records = enrollments
+            .Select(enrollment =>
+            {
+                attendanceLookup.TryGetValue(
+                    enrollment.EnrollmentId,
+                    out var attendance);
+
+                return new AttendanceRecordDto(
+                    attendance?.Id ?? Guid.Empty,
+                    enrollment.EnrollmentId,
+                    enrollment.ParticipantName,
+                    attendance?.TimeIn,
+                    attendance?.TimeOut,
+                    attendance?.Status ?? "NotRecorded",
+                    attendance?.Method ?? string.Empty
+                );
+            })
+            .ToList();
+
+        _cache.Set(cacheKey, records, CacheDuration);
+    }
+    else
+    {
+        records = cachedRecords;
+    }
+
+    // Participants may only see their own attendance.
+    if (!isTrainer && !isAdmin)
+    {
+        return records
+            .Where(x => x.EnrollmentId == participantEnrollmentId)
+            .ToList();
+    }
+
+    return records;
+}
+
+
+// =========================================================
+// GET ATTENDANCE BY TRAINING SESSION
+// =========================================================
+
+public async Task<IEnumerable<AttendanceRecordDto>>
+    GetAttendanceByTrainingSessionAsync(
+        Guid trainingSessionId,
+        Guid userId)
+{
+    var trainingSession = await _context.TrainingSessions
+        .Include(x => x.TrainingBatch)
+            .ThenInclude(x => x.TrainerAssignments)
+            .ThenInclude(x => x.TrainerProfile)
+        .FirstOrDefaultAsync(x => x.Id == trainingSessionId);
+
+    if (trainingSession is null)
+        throw new KeyNotFoundException(
+            "Training session not found.");
+
+    var isTrainer = trainingSession.TrainingBatch
+        .TrainerAssignments
+        .Any(x =>
             x.IsActive &&
             x.TrainerProfile.UserId == userId);
 
-        var isAdmin = await _context.Users.AnyAsync(x =>
-            x.Id == userId &&
-            x.Role == UserRole.Admin);
+    var isAdmin = await _context.Users.AnyAsync(x =>
+        x.Id == userId &&
+        x.Role == UserRole.Admin);
 
-        var isParticipant = await _context.Enrollments.AnyAsync(x =>
-            x.TrainingBatchId == session.TrainingBatchId &&
-            x.ParticipantProfile.UserId == userId);
+    if (!isTrainer && !isAdmin)
+        throw new UnauthorizedAccessException(
+            "You are not authorized to view this training session's attendance.");
 
-        if (!isTrainer && !isAdmin && !isParticipant)
-            throw new UnauthorizedAccessException(
-                "You are not authorized to view this attendance session.");
+    var attendanceSession = await _context.AttendanceSessions
+        .AsNoTracking()
+        .FirstOrDefaultAsync(x =>
+            x.TrainingSessionId == trainingSessionId &&
+            x.TrainingBatchId == trainingSession.TrainingBatchId);
 
-        var cacheKey = $"{AttendanceCachePrefix}session:{sessionId}";
+    // No attendance session has been created yet.
+    // The frontend will still display enrolled participants
+    // using the enrollment API.
+    if (attendanceSession is null)
+        return Enumerable.Empty<AttendanceRecordDto>();
 
-        if (_cache.TryGet<List<AttendanceRecordDto>>(
-                cacheKey,
-                out var cachedRecords) &&
-            cachedRecords is not null)
-        {
-            return cachedRecords;
-        }
-
-        var records = await _context.AttendanceRecords
-            .AsNoTracking()
-            .Where(x => x.AttendanceSessionId == sessionId)
-            .Include(x => x.Enrollment)
-                .ThenInclude(x => x.ParticipantProfile)
-                .ThenInclude(x => x.User)
-            .Select(x => new AttendanceRecordDto(
-                x.Id,
-                 x.EnrollmentId,
-                x.Enrollment.ParticipantProfile.User.FullName,
-                x.TimeIn,
-               
-                x.TimeOut,
-                x.Status.ToString(),
-                x.Method ?? string.Empty))
-            .ToListAsync();
-
-        _cache.Set(cacheKey, records, CacheDuration);
-
-        return records;
-    }
-
+    // Reuse existing logic:
+    // Includes approved participants without attendance records.
+    return await GetSessionAsync(
+        attendanceSession.Id,
+        userId);
+}
     // =========================================================
     // GET PERMANENT PARTICIPANT QR
     // =========================================================
 
+
+
+    // =========================================================
+// TRAINER MANUAL ATTENDANCE
+// Trainer records attendance for a selected participant.
+// =========================================================
+
+public async Task TrainerManualAttendanceAsync(
+    Guid trainerUserId,
+    TrainerManualAttendanceRequest request)
+{
+    if (request is null)
+        throw new ArgumentException(
+            "Attendance request is required.");
+
+    var action = request.Action.Trim().ToLowerInvariant();
+
+    if (action != "timein" && action != "timeout")
+        throw new ArgumentException(
+            "Action must be TimeIn or TimeOut.");
+
+    // Verify attendance session and trainer assignment.
+    var session = await GetSessionForTrainerAsync(
+        request.AttendanceSessionId,
+        trainerUserId);
+
+    if (session.Status != AttendanceSessionStatus.Open)
+        throw new InvalidOperationException(
+            "Training session is currently closed.");
+
+    if (session.ManualAttendanceStatus !=
+        ManualAttendanceStatus.Open)
+    {
+        throw new InvalidOperationException(
+            "Manual attendance is currently closed.");
+    }
+
+    // Find the selected participant.
+    var enrollment = await _context.Enrollments
+        .FirstOrDefaultAsync(x =>
+            x.Id == request.EnrollmentId &&
+            x.TrainingBatchId == session.TrainingBatchId);
+
+    if (enrollment is null)
+        throw new KeyNotFoundException(
+            "Participant enrollment not found in this training batch.");
+
+    if (enrollment.Status != EnrollmentStatus.Approved)
+        throw new InvalidOperationException(
+            "Only approved participants can record attendance.");
+
+    var nowUtc = DateTime.UtcNow;
+
+    var nowPhilippine =
+        ConvertUtcToPhilippineTime(nowUtc);
+
+    var today = DateOnly.FromDateTime(nowPhilippine);
+
+    var record = await _context.AttendanceRecords
+        .FirstOrDefaultAsync(x =>
+            x.EnrollmentId == enrollment.Id &&
+            x.AttendanceSessionId == session.Id);
+
+    // TIME IN
+    if (action == "timein")
+    {
+        if (record?.TimeIn.HasValue == true)
+        {
+            if (record.TimeOut.HasValue)
+                throw new InvalidOperationException(
+                    "Participant has already completed attendance.");
+
+            throw new InvalidOperationException(
+                "Participant has already recorded Time In.");
+        }
+
+        var status = CalculateAttendanceStatus(
+            session.OpenedAt,
+            nowUtc);
+
+        if (record is null)
+        {
+            record = new AttendanceRecord
+            {
+                Id = Guid.NewGuid(),
+                AttendanceSessionId = session.Id,
+                EnrollmentId = enrollment.Id,
+                AttendanceDate = today,
+                TimeIn = nowUtc,
+                TimeOut = null,
+                Status = status,
+                Method = "Manual"
+            };
+
+            _context.AttendanceRecords.Add(record);
+        }
+        else
+        {
+            record.TimeIn = nowUtc;
+            record.Status = status;
+            record.Method = "Manual";
+            record.AttendanceDate = today;
+        }
+    }
+    // TIME OUT
+    else
+    {
+        if (record is null || !record.TimeIn.HasValue)
+            throw new InvalidOperationException(
+                "Participant must have a Time In first.");
+
+        if (record.TimeOut.HasValue)
+            throw new InvalidOperationException(
+                "Participant has already completed attendance.");
+
+        record.TimeOut = nowUtc;
+        record.Method = "Manual";
+    }
+
+    await SaveChangesAndInvalidateCacheAsync();
+}
     public async Task<AttendanceQrDto> GetQrAsync(
         Guid sessionId,
         Guid enrollmentId,

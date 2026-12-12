@@ -12,6 +12,9 @@ export const AttendanceEndpoints = {
   closeSession: (id: string) =>
     `/api/attendance/sessions/${id}/close`,
 
+
+  getByTrainingSession: (trainingSessionId: string) =>
+  `/api/attendance/training-session/${trainingSessionId}`,
   // =========================================================
   // TRAINER - MANUAL ATTENDANCE CONTROL
   // =========================================================

@@ -11,11 +11,15 @@ export type AttendanceStatus =
   | "Late"
   | "Absent"
   | "TimeInOnly"
-  | "TimeOutOnly";
+  | "TimeOutOnly"
+  | "NotRecorded";
 
-// ============================================================
-// OPEN SESSION REQUEST
-// ============================================================
+export type AttendanceMethod =
+  | "QR"
+  | "Manual"
+  | "";
+
+
 
 export type OpenAttendanceRequest = {
   trainingBatchId: string;
@@ -64,11 +68,12 @@ export type ManualAttendanceRequest = {
 
 export type AttendanceRecordDto = {
   id: string;
+  enrollmentId: string;
   participantName: string;
   timeIn: string | null;
   timeOut: string | null;
-  status: string;
-  method: string;
+  status: AttendanceStatus;
+  method: AttendanceMethod;
 };
 
 // ============================================================

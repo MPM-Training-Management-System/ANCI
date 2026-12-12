@@ -221,6 +221,21 @@ public class AttendanceController : ControllerBase
         return Ok();
     }
 
+
+[HttpPost("manual/trainer")]
+[Authorize(Roles = "Trainer")]
+public async Task<IActionResult> TrainerManualAttendance(
+    TrainerManualAttendanceRequest request)
+{
+    var trainerUserId = GetCurrentUserId();
+
+    await _service.TrainerManualAttendanceAsync(
+        trainerUserId,
+        request
+    );
+
+    return Ok();
+}
     // =========================================================
     // GET BATCH ATTENDANCE
     // Trainer / Participant / Admin
@@ -243,6 +258,35 @@ public class AttendanceController : ControllerBase
 
         return Ok(result);
     }
+
+    // =========================================================
+// GET ATTENDANCE BY TRAINING SESSION
+// Trainer / Admin
+//
+// Returns attendance records ONLY for the selected
+// Training Session.
+//
+// GET:
+// /api/attendance/training-session/{trainingSessionId}
+// =========================================================
+
+[HttpGet("training-session/{trainingSessionId:guid}")]
+[Authorize(Roles = "Trainer,Admin")]
+public async Task<
+    ActionResult<IEnumerable<AttendanceRecordDto>>
+> GetAttendanceByTrainingSession(
+    Guid trainingSessionId)
+{
+    var userId = GetCurrentUserId();
+
+    var result =
+        await _service.GetAttendanceByTrainingSessionAsync(
+            trainingSessionId,
+            userId
+        );
+
+    return Ok(result);
+}
 
     // =========================================================
     // GET CURRENT OPEN SESSION

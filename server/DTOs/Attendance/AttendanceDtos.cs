@@ -37,3 +37,12 @@ public record AttendanceRecordDto(
     string Status,
     string Method
 );
+
+public class TrainerManualAttendanceRequest
+{
+    public Guid AttendanceSessionId { get; set; }
+
+    public Guid EnrollmentId { get; set; }
+
+    public string Action { get; set; } = string.Empty;
+}

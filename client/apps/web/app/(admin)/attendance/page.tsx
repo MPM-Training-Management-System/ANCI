@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 
 import type {
   AttendanceRecordDto,
+  Enrollment,
   TrainingBatch,
   TrainingSession,
 } from "@repo/types";
@@ -20,6 +21,7 @@ import type {
 import {
   attendanceApi,
   trainingBatchApi,
+  enrollmentApi,
 } from "@/lib/api";
 
 import type { Html5Qrcode } from "html5-qrcode";
@@ -47,6 +49,7 @@ type AttendanceRecordWithProfile = AttendanceRecordDto & {
 export default function TrainerAttendancePage() {
   const [batches, setBatches] = useState<TrainingBatch[]>([]);
 const [isSummaryModalOpen, setIsSummaryModalOpen] = useState(false);
+const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
 const [summaryDate, setSummaryDate] = useState("");
   const selectedBatch = useMemo(
     () => batches[0] ?? null,
@@ -89,6 +92,7 @@ const [summaryDate, setSummaryDate] = useState("");
   const [isClosingManual, setIsClosingManual] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
+  const [isRecordingAttendance, setIsRecordingAttendance] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -159,9 +163,14 @@ const [summaryDate, setSummaryDate] = useState("");
   );
 
   // LOAD ATTENDANCE RECORDS
+// LOAD ATTENDANCE RECORDS AND APPROVED ENROLLMENTS
 
-  const loadAttendance = useCallback(async (batchId: string) => {
-    if (!batchId) {
+const loadAttendance = useCallback(
+  async (
+    batchId: string,
+    trainingSessionId: string = selectedTrainingSessionId,
+  ) => {
+    if (!batchId || !trainingSessionId) {
       setRecords([]);
       return;
     }
@@ -170,11 +179,66 @@ const [summaryDate, setSummaryDate] = useState("");
       setIsLoadingAttendance(true);
       setError(null);
 
-      const result = await attendanceApi.getBatch(batchId);
+      const [enrollmentResult, attendanceResult] =
+        await Promise.all([
+          enrollmentApi.getByTrainingBatch(batchId),
+          attendanceApi.getByTrainingSession(trainingSessionId),
+        ]);
 
-      setRecords(Array.isArray(result) ? result : []);
+      const approvedEnrollments = (
+        Array.isArray(enrollmentResult) ? enrollmentResult : []
+      ).filter(
+        (enrollment) =>
+          enrollment.status?.toLowerCase() === "approved",
+      );
+
+      const attendanceRecords = Array.isArray(attendanceResult)
+        ? attendanceResult
+        : [];
+
+      const mergedRecords: AttendanceRecordWithProfile[] =
+        approvedEnrollments.map((enrollment) => {
+          const attendance = attendanceRecords.find(
+            (record) =>
+              record.enrollmentId === enrollment.id,
+          );
+
+          return {
+            id: attendance?.id ?? enrollment.id,
+            enrollmentId: enrollment.id,
+
+            participantName:
+              enrollment.participant?.fullName ??
+              "Unknown Participant",
+
+            timeIn: attendance?.timeIn ?? null,
+            timeOut: attendance?.timeOut ?? null,
+
+            status: attendance?.status ?? "NotRecorded",
+
+            method: attendance?.method ?? "",
+
+            profileImageUrl:
+              enrollment.participant?.profileImageUrl ?? null,
+          };
+        });
+
+      // Keep every participant in alphabetical order (A–Z),
+      // including participants who have not recorded attendance yet.
+      mergedRecords.sort((a, b) =>
+        (a.participantName ?? "").localeCompare(
+          b.participantName ?? "",
+          "en",
+          { sensitivity: "base" },
+        ),
+      );
+
+      setRecords(mergedRecords);
     } catch (err) {
-      console.error("Unable to load attendance:", err);
+      console.error(
+        "Unable to load attendance and enrollments:",
+        err,
+      );
 
       setError(
         err instanceof Error
@@ -186,7 +250,9 @@ const [summaryDate, setSummaryDate] = useState("");
     } finally {
       setIsLoadingAttendance(false);
     }
-  }, []);
+  },
+  [selectedTrainingSessionId],
+);
 
   // CHECK ACTIVE SESSION
 
@@ -258,26 +324,32 @@ const [summaryDate, setSummaryDate] = useState("");
     setOpenSessionId(null);
     setManualAttendanceOpen(false);
 
-    void loadTrainingSessions(assignedBatchId);
-    void loadAttendance(assignedBatchId);
+   void loadTrainingSessions(assignedBatchId);
   }, [assignedBatchId, loadTrainingSessions, loadAttendance]);
 
   useEffect(() => {
-    if (!assignedBatchId || !selectedTrainingSessionId) {
-      setOpenSessionId(null);
-      setManualAttendanceOpen(false);
-      return;
-    }
+  if (!assignedBatchId || !selectedTrainingSessionId) {
+    setRecords([]);
+    setOpenSessionId(null);
+    setManualAttendanceOpen(false);
+    return;
+  }
 
-    void loadOpenSession(
-      assignedBatchId,
-      selectedTrainingSessionId,
-    );
-  }, [
+  void loadAttendance(
     assignedBatchId,
     selectedTrainingSessionId,
-    loadOpenSession,
-  ]);
+  );
+
+  void loadOpenSession(
+    assignedBatchId,
+    selectedTrainingSessionId,
+  );
+}, [
+  assignedBatchId,
+  selectedTrainingSessionId,
+  loadAttendance,
+  loadOpenSession,
+]);
 
   // STOP QR SCANNER
 
@@ -580,6 +652,100 @@ const [summaryDate, setSummaryDate] = useState("");
     await recordScannedToken(scannedToken);
   }, [scannedToken, recordScannedToken]);
 
+
+  // TRAINER MANUAL TIME IN / TIME OUT
+  // This uses the trainer-specific endpoint because the trainer is
+  // recording attendance for a selected enrollment, not for themselves.
+
+  const handleTimeIn = useCallback(
+    async (record: AttendanceRecordWithProfile) => {
+      if (!openSessionId) {
+        setError("Start the attendance session before recording Time In.");
+        return;
+      }
+
+      if (!manualAttendanceOpen) {
+        setError("Open manual attendance before recording Time In or Time Out.");
+        return;
+      }
+
+      try {
+        setIsRecordingAttendance(true);
+        setError(null);
+        setSuccessMessage(null);
+
+        await attendanceApi.trainerManual({
+          attendanceSessionId: openSessionId,
+          enrollmentId: record.enrollmentId,
+          action: "TimeIn",
+        });
+
+        await loadAttendance(assignedBatchId, selectedTrainingSessionId);
+        setSuccessMessage(`Time In recorded for ${record.participantName}.`);
+      } catch (err) {
+        console.error("TRAINER TIME IN ERROR:", err);
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to record participant Time In.",
+        );
+      } finally {
+        setIsRecordingAttendance(false);
+      }
+    },
+    [
+      openSessionId,
+      manualAttendanceOpen,
+      assignedBatchId,
+      selectedTrainingSessionId,
+      loadAttendance,
+    ],
+  );
+
+  const handleTimeOut = useCallback(
+    async (record: AttendanceRecordWithProfile) => {
+      if (!openSessionId) {
+        setError("Start the attendance session before recording Time Out.");
+        return;
+      }
+
+      if (!manualAttendanceOpen) {
+        setError("Open manual attendance before recording Time In or Time Out.");
+        return;
+      }
+
+      try {
+        setIsRecordingAttendance(true);
+        setError(null);
+        setSuccessMessage(null);
+
+        await attendanceApi.trainerManual({
+          attendanceSessionId: openSessionId,
+          enrollmentId: record.enrollmentId,
+          action: "TimeOut",
+        });
+
+        await loadAttendance(assignedBatchId, selectedTrainingSessionId);
+        setSuccessMessage(`Time Out recorded for ${record.participantName}.`);
+      } catch (err) {
+        console.error("TRAINER TIME OUT ERROR:", err);
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to record participant Time Out.",
+        );
+      } finally {
+        setIsRecordingAttendance(false);
+      }
+    },
+    [
+      openSessionId,
+      manualAttendanceOpen,
+      assignedBatchId,
+      selectedTrainingSessionId,
+      loadAttendance,
+    ],
+  );
   // OPEN ATTENDANCE SESSION
 
   const handleOpenAttendance = useCallback(async () => {
@@ -945,22 +1111,7 @@ const attendanceRate =
         <RefreshIcon />
         Refresh
       </button>
-       <button
-        type="button"
-        onClick={openCameraModal}
-        disabled={!openSessionId || isCheckingSession}
-        className="group inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#5cc7e6] to-[#3c9fd0] px-3.5 text-[11px] font-extrabold text-[#082541] shadow-md shadow-black/10 transition duration-200 hover:-translate-y-0.5 hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0"
-      >
-        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-white/25 transition group-hover:bg-white/40">
-          <CameraIcon />
-        </span>
-        <span className="text-left">
-          <span className="block">Open QR Scanner</span>
-          <span className="mt-0.5 block text-[8px] font-semibold text-[#103b5b]/70">
-            Scan participant attendance
-          </span>
-        </span>
-      </button>
+     
       </>
 }
 />
@@ -1018,379 +1169,7 @@ const attendanceRate =
         </section>
       )}
 
-      {/* BATCH AND SESSION MANAGEMENT */}
-
-      {selectedBatch && (
-        <>
-          <section className="grid gap-5 xl:grid-cols-[1.45fr_0.85fr]">
-
-            {/* SESSION CONTROL PANEL */}
-
-            <div className="overflow-hidden rounded-[24px] border border-[#e1e9f2] bg-white shadow-[0_5px_20px_rgba(22,48,79,0.045)]">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf1f6] px-5 py-5 sm:px-6">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#eaf2fb] text-[#174b7d]">
-                    <CalendarIcon />
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-[#4b7ba5]">
-                      Session Configuration
-                    </p>
-                    <h2 className="mt-1 text-base font-extrabold text-[#102b4c]">
-                      Training Session
-                    </h2>
-                  </div>
-                </div>
-
-                <StatusPill open={Boolean(openSessionId)} />
-              </div>
-
-              <div className="space-y-5 p-5 sm:p-6">
-                {/* BATCH INFORMATION */}
-
-                <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#f0f5fb] to-[#f7faff] p-4">
-                  <div className="absolute right-0 top-0 h-full w-1 bg-[#2c6599]" />
-
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#174b7d] shadow-sm">
-                      <BatchIcon />
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#64809c]">
-                        Assigned Training Batch
-                      </p>
-                      <p className="mt-1 truncate text-sm font-extrabold text-[#14375d]">
-                        {selectedBatch.batchCode}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-[#6b7e91]">
-                        {selectedBatch.programName}
-                      </p>
-                    </div>
-
-                    <div className="hidden rounded-xl border border-[#dce7f2] bg-white px-3 py-2 text-right sm:block">
-                      <p className="text-[9px] font-bold uppercase tracking-wider text-gray-400">
-                        Enrollment
-                      </p>
-                      <p className="mt-0.5 text-sm font-extrabold text-[#174b7d]">
-                        {selectedBatch.enrolledCount}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* SESSION SELECTOR */}
-
-                <div>
-                  <label
-                    htmlFor="attendance-session"
-                    className="mb-2 block text-xs font-bold text-[#344d68]"
-                  >
-                    Select Training Schedule
-                  </label>
-
-                  <div className="relative">
-                    <select
-                      id="attendance-session"
-                      value={selectedTrainingSessionId}
-                      onChange={(event) =>
-                        setSelectedTrainingSessionId(
-                          event.target.value,
-                        )
-                      }
-                      disabled={
-                        Boolean(openSessionId) || isCheckingSession
-                      }
-                      className="h-12 w-full appearance-none rounded-xl border border-[#dce5ef] bg-[#f9fbfe] px-4 pr-10 text-sm font-medium text-[#24415f] outline-none transition focus:border-[#3b7597] focus:bg-white focus:ring-4 focus:ring-[#3b7597]/10 disabled:cursor-not-allowed disabled:bg-gray-100"
-                    >
-                      <option value="">
-                        Select training session
-                      </option>
-
-                      {trainingSessions.map((session) => (
-                        <option
-                          key={session.id}
-                          value={session.id}
-                        >
-                          Session {session.sessionNumber} —{" "}
-                          {new Date(
-                            session.sessionDate,
-                          ).toLocaleDateString()}{" "}
-                          — {session.startTime} - {session.endTime}
-                        </option>
-                      ))}
-                    </select>
-
-                    <ChevronDownIcon className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-gray-400" />
-                  </div>
-
-                  {trainingSessions.length === 0 && (
-                    <p className="mt-2 text-xs text-gray-400">
-                      No training sessions available for this batch.
-                    </p>
-                  )}
-
-                  {openSessionId && (
-                    <p className="mt-2 flex items-center gap-1.5 text-[11px] text-amber-600">
-                      <LockIcon className="!h-3 !w-3" />
-                      End the active session before selecting another
-                      schedule.
-                    </p>
-                  )}
-                </div>
-
-                {/* SELECTED SESSION DETAILS */}
-
-                {selectedSession && (
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <SessionDetail
-                      label="Session Number"
-                      value={`Session ${selectedSession.sessionNumber}`}
-                      icon={<BookA className="h-4 w-4" />}
-                    />
-
-                    <SessionDetail
-                      label="Session Date"
-                      value={new Date(
-                        selectedSession.sessionDate,
-                      ).toLocaleDateString("en-PH", {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                      })}
-                      icon={<CalendarIcon />}
-                    />
-
-                    <SessionDetail
-                      label="Schedule"
-                      value={`${selectedSession.startTime} - ${selectedSession.endTime}`}
-                      icon={<Clock1 className="h-4 w-4" />}
-                    />
-                  </div>
-                )}
-
-                {/* SESSION ACTION */}
-
-                <div className="flex flex-col gap-3 border-t border-[#edf1f6] pt-5 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-xs font-bold text-[#253f5d]">
-                      {openSessionId
-                        ? "Attendance session is running"
-                        : "Ready to begin attendance?"}
-                    </p>
-
-                    <p className="mt-1 text-[11px] text-gray-400">
-                      {openSessionId
-                        ? "Participants can record attendance according to the enabled methods."
-                        : "Start the session to activate QR and manual attendance controls."}
-                    </p>
-                  </div>
-
-                  {!openSessionId ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleOpenAttendance()}
-                      disabled={
-                        isOpening ||
-                        isCheckingSession ||
-                        !selectedTrainingSessionId
-                      }
-                      className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#117a55] to-[#15966a] px-6 text-xs font-extrabold text-white shadow-lg shadow-emerald-800/15 transition hover:-translate-y-0.5 hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {isOpening ? (
-                        <SpinnerIcon />
-                      ) : (
-                        <PlayIcon />
-                      )}
-                      {isOpening
-                        ? "Starting Session..."
-                        : "Start Attendance Session"}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleRequestCloseAttendance}
-                      disabled={isClosing || isCheckingSession}
-                      className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#122f50] px-6 text-xs font-extrabold text-white shadow-lg shadow-[#122f50]/15 transition hover:-translate-y-0.5 hover:bg-[#0a2039] disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <StopIcon />
-                      End Session
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* MANUAL ATTENDANCE PANEL */}
-
-            <div className="relative overflow-hidden rounded-[24px] border border-[#e1e9f2] bg-white shadow-[0_5px_20px_rgba(22,48,79,0.045)]">
-              <div className="absolute right-0 top-0 h-1 w-full bg-gradient-to-r from-[#1d4e80] via-[#3c86b7] to-[#7bc6db]" />
-
-              <div className="flex items-center gap-3 border-b border-[#edf1f6] px-5 py-5">
-                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#eaf2fb] text-[#174b7d]">
-                  <ManualIcon className="!h-5 !w-5" />
-                </div>
-
-                <div>
-                  <p className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-[#4b7ba5]">
-                    Attendance Method
-                  </p>
-                  <h2 className="mt-1 text-base font-extrabold text-[#102b4c]">
-                    Manual Attendance
-                  </h2>
-                </div>
-              </div>
-
-              <div className="flex h-[calc(100%-81px)] flex-col p-5 sm:p-6">
-                <div
-                  className={`relative overflow-hidden rounded-2xl p-5 ${
-                    manualAttendanceOpen
-                      ? "bg-gradient-to-br from-[#e6f8f0] to-[#f3fbf7]"
-                      : "bg-gradient-to-br from-[#f1f4f8] to-[#f8fafc]"
-                  }`}
-                >
-                  <div
-                    className={`absolute -right-7 -top-7 h-28 w-28 rounded-full ${
-                      manualAttendanceOpen
-                        ? "bg-emerald-300/20"
-                        : "bg-slate-300/20"
-                    }`}
-                  />
-
-                  <div className="relative flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                        Current Status
-                      </p>
-
-                      <p
-                        className={`mt-2 text-2xl font-extrabold ${
-                          manualAttendanceOpen
-                            ? "text-emerald-800"
-                            : "text-[#52677e]"
-                        }`}
-                      >
-                        {manualAttendanceOpen
-                          ? "Enabled"
-                          : "Disabled"}
-                      </p>
-
-                      <p className="mt-1 text-[11px] text-gray-500">
-                        {manualAttendanceOpen
-                          ? "Participant manual attendance is available."
-                          : "Manual attendance is not currently accepting entries."}
-                      </p>
-                    </div>
-
-                    <div
-                      className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl ${
-                        manualAttendanceOpen
-                          ? "bg-white text-emerald-600 shadow-sm"
-                          : "bg-white text-gray-400 shadow-sm"
-                      }`}
-                    >
-                      {manualAttendanceOpen ? (
-                        <UnlockIcon className="!h-6 !w-6" />
-                      ) : (
-                        <LockIcon className="!h-6 !w-6" />
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="relative mt-4">
-                    <StatusPill open={manualAttendanceOpen} />
-                  </div>
-                </div>
-
-                <div className="my-5 space-y-3">
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#edf4fb] text-[#24598b]">
-                      <CheckIcon className="!h-3.5 !w-3.5" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-[#304a66]">
-                        Participant Time In
-                      </p>
-                      <p className="mt-0.5 text-[11px] leading-5 text-gray-400">
-                        Participants can record when they arrive.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#edf4fb] text-[#24598b]">
-                      <Clock1 className="h-3.5 w-3.5" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-[#304a66]">
-                        Participant Time Out
-                      </p>
-                      <p className="mt-0.5 text-[11px] leading-5 text-gray-400">
-                        Participants can record when they finish.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-auto border-t border-[#edf1f6] pt-4">
-                  {!openSessionId ? (
-                    <button
-                      type="button"
-                      disabled
-                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gray-100 text-xs font-bold text-gray-400"
-                    >
-                      <LockIcon />
-                      Start Session First
-                    </button>
-                  ) : manualAttendanceOpen ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleCloseManualAttendance()
-                      }
-                      disabled={
-                        isClosingManual || isCheckingSession
-                      }
-                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#dce5ef] bg-white text-xs font-bold text-[#314c68] transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
-                    >
-                      {isClosingManual ? (
-                        <SpinnerIcon />
-                      ) : (
-                        <StopIcon />
-                      )}
-                      {isClosingManual
-                        ? "Closing Manual Attendance..."
-                        : "Close Manual Attendance"}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleOpenManualAttendance()
-                      }
-                      disabled={
-                        isOpeningManual || isCheckingSession
-                      }
-                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#117a55] to-[#15966a] text-xs font-bold text-white shadow-md shadow-emerald-800/10 transition hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-50"
-                    >
-                      {isOpeningManual ? (
-                        <SpinnerIcon />
-                      ) : (
-                        <PlayIcon />
-                      )}
-                      {isOpeningManual
-                        ? "Opening Manual Attendance..."
-                        : "Open Manual Attendance"}
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          </section>
-
-         
-        </>
-      )}
+   
 {/* ATTENDANCE SUMMARY MODAL */}
 
 {isSummaryModalOpen && (
@@ -1577,55 +1356,6 @@ const attendanceRate =
           </div>
         </div>
 
-        {/* ATTENDANCE RATE */}
-
-        <div className="rounded-2xl border border-[#e1e9f2] bg-white p-5 shadow-sm sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-[#63809c]">
-                Overall Attendance Rate
-              </p>
-
-              <p className="mt-2 text-4xl font-extrabold tracking-tight text-[#14375d]">
-                {attendanceRate}%
-              </p>
-
-              <p className="mt-2 text-xs text-gray-400">
-                {summaryDate
-                  ? `Attendance statistics for ${new Date(
-                      `${summaryDate}T00:00:00`,
-                    ).toLocaleDateString("en-PH", {
-                      month: "long",
-                      day: "numeric",
-                      year: "numeric",
-                    })}`
-                  : "Based on all available attendance records."}
-              </p>
-            </div>
-
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#eaf3fb] text-[#27699c]">
-              <ChartIcon className="!h-7 !w-7" />
-            </div>
-          </div>
-
-          <div className="mt-6 h-3 overflow-hidden rounded-full bg-[#edf2f7]">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#23689c] to-[#55b6cf] transition-all duration-500"
-              style={{
-                width: `${Math.min(attendanceRate, 100)}%`,
-              }}
-            />
-          </div>
-
-          <div className="mt-3 flex items-center justify-between">
-            <span className="text-[10px] font-semibold text-gray-400">
-              Attendance performance
-            </span>
-            <span className="text-xs font-extrabold text-[#27699c]">
-              {attendanceRate}%
-            </span>
-          </div>
-        </div>
 
         {/* STATUS DISTRIBUTION */}
 
@@ -1733,21 +1463,6 @@ const attendanceRate =
         <section className="space-y-4">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
             <div>
-              <div className="flex items-center gap-2">
-                <span className="h-5 w-1 rounded-full bg-[#2c75a8]" />
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.17em] text-[#4b7ba5]">
-                  Performance Overview
-                </p>
-              </div>
-
-              <h2 className="mt-2 text-xl font-extrabold tracking-tight text-[#102b4c]">
-                Attendance Summary
-              </h2>
-
-              <p className="mt-1 text-xs text-gray-400">
-                Overview of participant attendance records
-                {selectedDate ? " for the selected date" : ""}.
-              </p>
             </div>
 
             <div className="inline-flex items-center gap-2 self-start rounded-xl border border-[#e0e9f3] bg-white px-3 py-2 sm:self-auto">
@@ -1796,59 +1511,8 @@ const attendanceRate =
             />
           </StatGrid>
 
-          {/* ATTENDANCE RATE */}
-
-          <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
-            <div className="overflow-hidden rounded-2xl border border-[#e1e9f2] bg-white p-5 shadow-[0_4px_16px_rgba(22,48,79,0.035)]">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#63809c]">
-                    Attendance Rate
-                  </p>
-                  <p className="mt-2 text-3xl font-extrabold tracking-tight text-[#14375d]">
-                    {attendanceRate}%
-                  </p>
-                </div>
-
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#eaf3fb] text-[#27699c]">
-                  <ChartIcon className="!h-6 !w-6" />
-                </div>
-              </div>
-
-              <div className="mt-4 h-2 overflow-hidden rounded-full bg-[#edf2f7]">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#23689c] to-[#55b6cf] transition-all duration-500"
-                  style={{
-                    width: `${Math.min(attendanceRate, 100)}%`,
-                  }}
-                />
-              </div>
-
-              <p className="mt-2 text-[10px] text-gray-400">
-                Based on the currently displayed attendance records.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-4 rounded-2xl border border-[#e1e9f2] bg-white p-5 shadow-[0_4px_16px_rgba(22,48,79,0.035)]">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#edf7f2] text-emerald-700">
-                <UsersIcon className="!h-6 !w-6" />
-              </div>
-
-              <div className="min-w-0">
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#63809c]">
-                  Batch Enrollment
-                </p>
-
-                <p className="mt-1 text-2xl font-extrabold text-[#14375d]">
-                  {selectedBatch.enrolledCount}
-                </p>
-
-                <p className="mt-1 text-[10px] text-gray-400">
-                  Participants enrolled in this training batch.
-                </p>
-              </div>
-            </div>
-          </div>
+         
+           
         </section>
       )}
 
@@ -1883,49 +1547,90 @@ const attendanceRate =
             </div>
           </div>
 
-          <div className="border-b border-[#edf1f6] bg-[#f9fbfe] p-4 sm:px-6">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="relative w-full lg:max-w-sm">
-                <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          
 
-                <input
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search participant, status, or method..."
-                  className="h-11 w-full rounded-xl border border-[#dfe7f0] bg-white pl-10 pr-4 text-xs text-[#314a65] outline-none transition placeholder:text-gray-400 focus:border-[#3b7597] focus:ring-4 focus:ring-[#3b7597]/10"
-                />
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 sm:flex-none">
-                  <CalendarIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#65809b]" />
+<div className="border-b border-[#edf1f6] bg-[#f9fbfe] p-4 sm:px-6">
+  <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
 
-                  <input
-                    type="date"
-                    value={selectedDate}
-                    onChange={(event) =>
-                      setSelectedDate(event.target.value)
-                    }
-                    className="h-11 w-full rounded-xl border border-[#dfe7f0] bg-white pl-9 pr-3 text-xs font-medium text-[#526b84] outline-none transition focus:border-[#3b7597] focus:ring-4 focus:ring-[#3b7597]/10 sm:w-44"
-                  />
-                </div>
+    {/* SESSION SELECTOR */}
+    <div className="w-full xl:max-w-md">
+      <label
+        htmlFor="attendance-session"
+        className="mb-2 block text-[10px] font-extrabold uppercase tracking-wider text-[#63809c]"
+      >
+        Training Session
+      </label>
 
-                {(selectedDate || search) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedDate("");
-                      setSearch("");
-                    }}
-                    className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#dfe7f0] bg-white px-4 text-xs font-bold text-[#647a91] transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
-                  >
-                    <ClearIcon />
-                    Clear Filters
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
+      <div className="relative">
+        <select
+          id="attendance-session"
+          value={selectedTrainingSessionId}
+          onChange={(event) =>
+            setSelectedTrainingSessionId(event.target.value)
+          }
+          disabled={Boolean(openSessionId) || isCheckingSession}
+          className="h-11 w-full appearance-none rounded-xl border border-[#dfe7f0] bg-white px-4 pr-10 text-xs font-semibold text-[#294662] outline-none transition focus:border-[#3b7597] focus:ring-4 focus:ring-[#3b7597]/10 disabled:cursor-not-allowed disabled:bg-gray-100"
+        >
+          <option value="">Select training session</option>
+
+          {trainingSessions.map((session) => (
+            <option key={session.id} value={session.id}>
+              Session {session.sessionNumber} —{" "}
+              {new Date(session.sessionDate).toLocaleDateString()} —{" "}
+              {session.startTime} - {session.endTime}
+            </option>
+          ))}
+        </select>
+
+        <ChevronDownIcon className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-gray-400" />
+      </div>
+
+      {selectedSession && (
+        <p className="mt-2 text-[10px] text-gray-400">
+          Selected: Session {selectedSession.sessionNumber} ·{" "}
+          {new Date(selectedSession.sessionDate).toLocaleDateString("en-PH", {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+          })}
+        </p>
+      )}
+
+      {trainingSessions.length === 0 && (
+        <p className="mt-2 text-[10px] text-gray-400">
+          No training sessions available for this batch.
+        </p>
+      )}
+    </div>
+
+    {/* SESSION AND MANUAL ATTENDANCE ACTIONS */}
+    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+
+      {/* SESSION STATUS */}
+      <div className="flex items-center gap-2 rounded-xl border border-[#e2eaf3] bg-white px-3 py-2">
+        <span className="text-[10px] font-bold text-[#647a91]">
+          Session:
+        </span>
+        <StatusPill open={Boolean(openSessionId)} />
+      </div>
+
+ 
+    
+
+      {/* MANUAL ATTENDANCE STATUS */}
+      <div className="flex items-center gap-2 rounded-xl border border-[#e2eaf3] bg-white px-3 py-2">
+        <span className="text-[10px] font-bold text-[#647a91]">
+          Manual:
+        </span>
+        <StatusPill open={manualAttendanceOpen} />
+      </div>
+
+      {/* OPEN / CLOSE MANUAL ATTENDANCE */}
+    
+    </div>
+  </div>
+</div>
 
           <div className="p-3 sm:p-5">
             {isLoadingAttendance ? (
@@ -1943,15 +1648,91 @@ const attendanceRate =
               />
             ) : (
               <div className="overflow-hidden rounded-xl">
-                <DataTable
-                  columns={columns}
-                  data={filteredRecords}
-                  searchable
-                  showPagination
-                />
+              <DataTable
+  columns={columns}
+  data={filteredRecords}
+  searchable
+  showPagination
+   toolbar={
+    <>
+    
+      {!openSessionId ? (
+        <button
+          type="button"
+          onClick={() => void handleOpenAttendance()}
+          disabled={
+            isOpening ||
+            isCheckingSession ||
+            !selectedTrainingSessionId
+          }
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#117a55] to-[#15966a] px-4 text-[11px] font-extrabold text-white shadow-sm transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isOpening ? <SpinnerIcon /> : <PlayIcon />}
+          {isOpening ? "Starting..." : "Start Attendance"}
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={handleRequestCloseAttendance}
+          disabled={isClosing || isCheckingSession}
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#122f50] px-4 text-[11px] font-extrabold text-white transition hover:bg-[#0a2039] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <StopIcon />
+          End Session
+        </button>
+      )}
+        {!manualAttendanceOpen ? (
+        <button
+          type="button"
+          onClick={() => void handleOpenManualAttendance()}
+          disabled={
+            !openSessionId ||
+            isOpeningManual ||
+            isCheckingSession
+          }
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-[#b9e5d0] bg-[#eaf8f0] px-4 text-[11px] font-extrabold text-emerald-800 transition hover:bg-[#d9f2e5] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isOpeningManual ? <SpinnerIcon /> : <ManualIcon />}
+          {isOpeningManual ? "Opening..." : "Open Manual"}
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => void handleCloseManualAttendance()}
+          disabled={isClosingManual || isCheckingSession}
+          className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 text-[11px] font-extrabold text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isClosingManual ? <SpinnerIcon /> : <StopIcon />}
+          {isClosingManual ? "Closing..." : "Close Manual"}
+        </button>
+      )}
+      <button
+  type="button"
+  onClick={openCameraModal}
+  disabled={!openSessionId || isCheckingSession}
+  className="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 shadow-sm transition-colors hover:bg-gray-50 hover:text-[#002b5c] disabled:cursor-not-allowed disabled:opacity-50"
+>
+  <CameraIcon />
+  <span>Open QR Scanner</span>
+</button>
+      </>
+  }
+  meta={{
+    onTimeIn:
+      openSessionId && manualAttendanceOpen && !isRecordingAttendance
+        ? handleTimeIn
+        : undefined,
+    onTimeOut:
+      openSessionId && manualAttendanceOpen && !isRecordingAttendance
+        ? handleTimeOut
+        : undefined,
+  }}
+ 
+/>
               </div>
             )}
           </div>
+          
         </section>
       )}
 

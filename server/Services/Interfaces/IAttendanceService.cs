@@ -39,11 +39,19 @@ public interface IAttendanceService
     Guid trainingSessionId,
     Guid userId);
 
+Task<IEnumerable<AttendanceRecordDto>>
+    GetAttendanceByTrainingSessionAsync(
+        Guid trainingSessionId,
+        Guid userId);
 
     // =========================================================
     // ATTENDANCE RECORDS
     // =========================================================
 
+    Task TrainerManualAttendanceAsync(
+    Guid trainerUserId,
+    TrainerManualAttendanceRequest request);
+    
     Task<IEnumerable<AttendanceRecordDto>> GetSessionAsync(
         Guid sessionId,
         Guid userId);

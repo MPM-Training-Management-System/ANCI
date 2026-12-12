@@ -267,6 +267,35 @@ async getOpenSession(
   return result;
 }
 
+async getByTrainingSession(
+  trainingSessionId: string
+): Promise<AttendanceRecordDto[]> {
+  return this.api.request<AttendanceRecordDto[]>(
+    AttendanceEndpoints.getByTrainingSession(
+      trainingSessionId
+    ),
+    {
+      method: "GET",
+    }
+  );
+}
+
+async trainerManual(
+  request: {
+    attendanceSessionId: string;
+    enrollmentId: string;
+    action: "TimeIn" | "TimeOut";
+  }
+): Promise<void> {
+  await this.api.request(
+    "/api/attendance/manual/trainer",
+    {
+      method: "POST",
+      body: request,
+    }
+  );
+}
+
 async getAttendanceProgress(): Promise<
   {
     enrollmentId: string;

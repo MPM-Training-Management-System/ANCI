@@ -119,17 +119,37 @@ export function useAttendance(api: AttendanceApi) {
       : new Error(fallback);
   };
 
-  // ==========================================================
-  // GET OPEN ATTENDANCE SESSION
-  //
-  // Checks:
-  // 1. Attendance session status
-  // 2. Manual attendance status
-  //
-  // IMPORTANT:
-  // These are separate states.
-  // ==========================================================
+// ==========================================================
+// TRAINER MANUAL TIME IN / TIME OUT
+// ==========================================================
 
+const trainerManualAttendance = useCallback(
+  async (request: {
+    attendanceSessionId: string;
+    enrollmentId: string;
+    action: "TimeIn" | "TimeOut";
+  }) => {
+    try {
+      setIsSubmitting(true);
+      setError(null);
+
+      await api.trainerManual(request);
+
+    } catch (err) {
+      const normalizedError = normalizeError(
+        err,
+        "Failed to record trainer manual attendance."
+      );
+
+      setError(normalizedError);
+      throw normalizedError;
+
+    } finally {
+      setIsSubmitting(false);
+    }
+  },
+  [api]
+);
   const loadOpenAttendanceSession =
     useCallback(
       async (
@@ -750,8 +770,9 @@ export function useAttendance(api: AttendanceApi) {
     loadAttendanceQr,
     clearAttendanceQr,
 
-    scanAttendance,
-    manualAttendance,
+   scanAttendance,
+manualAttendance,
+trainerManualAttendance,
 
     isLoading,
     isSubmitting,

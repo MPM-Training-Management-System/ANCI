@@ -286,7 +286,7 @@ public async Task<
     }
 
 [HttpGet("batch/{trainingBatchId:guid}")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = "Admin, Trainer")]
 public async Task<ActionResult<IEnumerable<EnrollmentDto>>>
     GetByTrainingBatch(Guid trainingBatchId)
 {
