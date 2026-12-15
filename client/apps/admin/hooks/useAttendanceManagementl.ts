@@ -11,6 +11,7 @@ import {
 import type {
   AttendanceRecordDto,
   TrainingBatch,
+  UpdateAttendanceRequest,
 } from "@repo/types";
 
 import {
@@ -21,7 +22,13 @@ import {
 import { useAttendance } from "@repo/hooks";
 
 export function useAttendanceManagement() {
-  const { isLoading } = useAttendance(attendanceApi);
+  const {
+    isLoading,
+    updateAttendanceRecord,
+    deleteAttendanceRecord,
+    isUpdatingRecord,
+    isDeletingRecord,
+  } = useAttendance(attendanceApi);
 
   const [batches, setBatches] = useState<TrainingBatch[]>([]);
   const [selectedBatchId, setSelectedBatchId] = useState("");
@@ -98,7 +105,6 @@ export function useAttendanceManagement() {
     try {
       setIsLoadingAttendance(true);
       setError(null);
-      setSuccessMessage(null);
 
       const result = await attendanceApi.getBatch(batchId);
 
@@ -147,13 +153,96 @@ export function useAttendanceManagement() {
 
     await loadBatches();
 
-    // Attendance is reloaded by the selectedBatchId effect
-    // if refreshing changes the selected batch.
-    // Otherwise, refresh its records directly.
     if (selectedBatchId) {
       await loadAttendance(selectedBatchId);
     }
   }, [loadBatches, loadAttendance, selectedBatchId]);
+
+  // ============================================================
+  // UPDATE ATTENDANCE RECORD
+  // ============================================================
+
+  const handleUpdate = useCallback(
+    async (id: string, request: UpdateAttendanceRequest) => {
+      try {
+        setError(null);
+
+        await updateAttendanceRecord(id, request);
+
+        // Reload the page's attendance records after updating.
+        if (selectedBatchId) {
+          await loadAttendance(selectedBatchId);
+        }
+
+        // Keep the details modal data updated if it is open.
+        setSelectedRecord((current) => {
+          if (!current || current.id !== id) {
+            return current;
+          }
+
+          return {
+            ...current,
+            timeIn: request.timeIn,
+            timeOut: request.timeOut,
+            status: request.status,
+          };
+        });
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Unable to update attendance record.";
+
+        setError(message);
+        throw err;
+      }
+    },
+    [
+      updateAttendanceRecord,
+      selectedBatchId,
+      loadAttendance,
+    ],
+  );
+
+  // ============================================================
+  // DELETE ATTENDANCE RECORD
+  // ============================================================
+
+  const handleDelete = useCallback(
+    async (id: string) => {
+      try {
+        setError(null);
+
+        await deleteAttendanceRecord(id);
+
+        // Remove the record from the page's local state.
+        setRecords((current) =>
+          current.filter((record) => record.id !== id),
+        );
+
+        // Close the details modal if the deleted record is selected.
+        setSelectedRecord((current) =>
+          current?.id === id ? null : current,
+        );
+
+        setShowDetails((current) => {
+          return selectedRecord?.id === id ? false : current;
+        });
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Unable to delete attendance record.";
+
+        setError(message);
+        throw err;
+      }
+    },
+    [
+      deleteAttendanceRecord,
+      selectedRecord,
+    ],
+  );
 
   // ============================================================
   // SEARCH
@@ -300,6 +389,12 @@ export function useAttendanceManagement() {
     handleView,
     closeDetails,
     handleExport,
+
+    // Edit and Delete
+    handleUpdate,
+    handleDelete,
+    isUpdatingRecord,
+    isDeletingRecord,
   };
 }
 

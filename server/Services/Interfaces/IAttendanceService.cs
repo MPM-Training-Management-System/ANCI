@@ -1,3 +1,4 @@
+
 using server.DTOs.Attendance;
 
 namespace server.Interfaces.Attendance;
@@ -16,7 +17,6 @@ public interface IAttendanceService
         Guid sessionId,
         Guid trainerUserId);
 
-
     // =========================================================
     // MANUAL ATTENDANCE CONTROL
     // =========================================================
@@ -29,29 +29,28 @@ public interface IAttendanceService
         Guid sessionId,
         Guid trainerUserId);
 
-
     // =========================================================
     // SESSION STATUS
     // =========================================================
 
     Task<OpenAttendanceSessionDto> GetOpenSessionAsync(
-    Guid batchId,
-    Guid trainingSessionId,
-    Guid userId);
-
-Task<IEnumerable<AttendanceRecordDto>>
-    GetAttendanceByTrainingSessionAsync(
+        Guid batchId,
         Guid trainingSessionId,
         Guid userId);
+
+    Task<IEnumerable<AttendanceRecordDto>>
+        GetAttendanceByTrainingSessionAsync(
+            Guid trainingSessionId,
+            Guid userId);
 
     // =========================================================
     // ATTENDANCE RECORDS
     // =========================================================
 
     Task TrainerManualAttendanceAsync(
-    Guid trainerUserId,
-    TrainerManualAttendanceRequest request);
-    
+        Guid trainerUserId,
+        TrainerManualAttendanceRequest request);
+
     Task<IEnumerable<AttendanceRecordDto>> GetSessionAsync(
         Guid sessionId,
         Guid userId);
@@ -60,6 +59,18 @@ Task<IEnumerable<AttendanceRecordDto>>
         Guid batchId,
         Guid userId);
 
+    // =========================================================
+    // ADMIN ATTENDANCE MANAGEMENT
+    // =========================================================
+
+    Task UpdateAttendanceAsync(
+    Guid attendanceRecordId,
+    UpdateAttendanceRequest request
+);
+
+    Task DeleteAttendanceAsync(
+    Guid attendanceRecordId
+);
 
     // =========================================================
     // QR ATTENDANCE
@@ -69,7 +80,6 @@ Task<IEnumerable<AttendanceRecordDto>>
         Guid trainerUserId,
         ScanAttendanceRequest request);
 
-
     // =========================================================
     // PARTICIPANT MANUAL ATTENDANCE
     // =========================================================
@@ -77,7 +87,6 @@ Task<IEnumerable<AttendanceRecordDto>>
     Task ManualAttendanceAsync(
         Guid participantUserId,
         ManualAttendanceRequest request);
-
 
     // =========================================================
     // QR
@@ -88,7 +97,11 @@ Task<IEnumerable<AttendanceRecordDto>>
         Guid enrollmentId,
         Guid userId);
 
-        Task<IEnumerable<AttendanceProgressDto>>
-    GetTrainerAttendanceProgressAsync(
-        Guid trainerUserId);
+    // =========================================================
+    // TRAINER ATTENDANCE PROGRESS
+    // =========================================================
+
+    Task<IEnumerable<AttendanceProgressDto>>
+        GetTrainerAttendanceProgressAsync(
+            Guid trainerUserId);
 }

@@ -1,9 +1,11 @@
+
 import type {
   AttendanceQrDto,
   AttendanceRecordDto,
   ManualAttendanceRequest,
   OpenAttendanceRequest,
   ScanAttendanceRequest,
+  UpdateAttendanceRequest,
 } from "@repo/types";
 
 import { ApiClient } from "../api/client";
@@ -16,13 +18,6 @@ export class AttendanceApi {
 
   // ============================================================
   // START / OPEN SESSION
-  //
-  // Trainer starts the training session.
-  //
-  // Result:
-  // Session = OPEN
-  // Manual Attendance = CLOSED
-  // QR Scanning = ENABLED
   // ============================================================
 
   async openSession(
@@ -39,13 +34,6 @@ export class AttendanceApi {
 
   // ============================================================
   // END / CLOSE SESSION
-  //
-  // Trainer ends the training session.
-  //
-  // Result:
-  // Session = CLOSED
-  // Manual Attendance = CLOSED
-  // QR Scanning = DISABLED
   // ============================================================
 
   async closeSession(
@@ -61,11 +49,6 @@ export class AttendanceApi {
 
   // ============================================================
   // OPEN MANUAL ATTENDANCE
-  //
-  // Trainer allows participants to manually
-  // Time In / Time Out.
-  //
-  // Session must already be OPEN.
   // ============================================================
 
   async openManualAttendance(
@@ -81,12 +64,6 @@ export class AttendanceApi {
 
   // ============================================================
   // CLOSE MANUAL ATTENDANCE
-  //
-  // Trainer disables participant manual
-  // Time In / Time Out.
-  //
-  // The training session remains OPEN.
-  // QR scanning remains ENABLED.
   // ============================================================
 
   async closeManualAttendance(
@@ -117,8 +94,6 @@ export class AttendanceApi {
 
   // ============================================================
   // GET SESSION QR
-  //
-  // Gets the participant's permanent QR token.
   // ============================================================
 
   async getQr(
@@ -126,10 +101,7 @@ export class AttendanceApi {
     enrollmentId: string
   ): Promise<AttendanceQrDto> {
     return this.api.request<AttendanceQrDto>(
-      AttendanceEndpoints.getQr(
-        id,
-        enrollmentId
-      ),
+      AttendanceEndpoints.getQr(id, enrollmentId),
       {
         method: "GET",
       }
@@ -138,13 +110,6 @@ export class AttendanceApi {
 
   // ============================================================
   // SCAN ATTENDANCE
-  //
-  // Trainer scans participant permanent QR.
-  //
-  // Only requires:
-  // Session = OPEN
-  //
-  // Manual Attendance status does NOT matter.
   // ============================================================
 
   async scan(
@@ -161,13 +126,6 @@ export class AttendanceApi {
 
   // ============================================================
   // MANUAL ATTENDANCE
-  //
-  // Participant:
-  // Time In / Time Out
-  //
-  // Backend checks:
-  // Session OPEN
-  // Manual Attendance OPEN
   // ============================================================
 
   async manual(
@@ -199,116 +157,92 @@ export class AttendanceApi {
 
   // ============================================================
   // GET CURRENT SESSION STATE
-  //
-  // GET:
-  // /api/attendance/batch/{batchId}/open
-  //
-  // Response:
-  //
-  // {
-  //   isOpen: true,
-  //   attendanceSessionId: "...",
-  //   manualAttendanceOpen: true
-  // }
-  //
-  // OR:
-  //
-  // {
-  //   isOpen: false,
-  //   attendanceSessionId: null,
-  //   manualAttendanceOpen: false
-  // }
-  //
-  // IMPORTANT:
-  // isOpen and manualAttendanceOpen are DIFFERENT states.
   // ============================================================
-async getOpenSession(
-  batchId: string,
-  trainingSessionId: string
-): Promise<{
-  isOpen: boolean;
-  attendanceSessionId: string | null;
-  manualAttendanceOpen: boolean;
-}> {
-  const endpoint = AttendanceEndpoints.getOpenSession(
-    batchId,
-    trainingSessionId
-  );
 
-  console.log("=================================");
-  console.log("ATTENDANCE OPEN SESSION REQUEST");
-  console.log("batchId:", batchId);
-  console.log("trainingSessionId:", trainingSessionId);
-  console.log("endpoint:", endpoint);
-  console.log("=================================");
-
-  const result = await this.api.request<{
+  async getOpenSession(
+    batchId: string,
+    trainingSessionId: string
+  ): Promise<{
     isOpen: boolean;
     attendanceSessionId: string | null;
     manualAttendanceOpen: boolean;
-  }>(
-    endpoint,
-    {
-      method: "GET",
-    }
-  );
-
-  console.log("=================================");
-  console.log("ATTENDANCE OPEN SESSION RESPONSE");
-  console.log("result:", result);
-  console.log("isOpen:", result?.isOpen);
-  console.log("attendanceSessionId:", result?.attendanceSessionId);
-  console.log(
-    "manualAttendanceOpen:",
-    result?.manualAttendanceOpen
-  );
-  console.log("=================================");
-
-  return result;
-}
-
-async getByTrainingSession(
-  trainingSessionId: string
-): Promise<AttendanceRecordDto[]> {
-  return this.api.request<AttendanceRecordDto[]>(
-    AttendanceEndpoints.getByTrainingSession(
+  }> {
+    const endpoint = AttendanceEndpoints.getOpenSession(
+      batchId,
       trainingSessionId
-    ),
-    {
-      method: "GET",
-    }
-  );
-}
+    );
 
-async trainerManual(
-  request: {
-    attendanceSessionId: string;
-    enrollmentId: string;
-    action: "TimeIn" | "TimeOut";
+    console.log("=================================");
+    console.log("ATTENDANCE OPEN SESSION REQUEST");
+    console.log("batchId:", batchId);
+    console.log("trainingSessionId:", trainingSessionId);
+    console.log("endpoint:", endpoint);
+    console.log("=================================");
+
+    const result = await this.api.request<{
+      isOpen: boolean;
+      attendanceSessionId: string | null;
+      manualAttendanceOpen: boolean;
+    }>(
+      endpoint,
+      {
+        method: "GET",
+      }
+    );
+
+    console.log("=================================");
+    console.log("ATTENDANCE OPEN SESSION RESPONSE");
+    console.log("result:", result);
+    console.log("isOpen:", result?.isOpen);
+    console.log("attendanceSessionId:", result?.attendanceSessionId);
+    console.log("manualAttendanceOpen:", result?.manualAttendanceOpen);
+    console.log("=================================");
+
+    return result;
   }
-): Promise<void> {
-  await this.api.request(
-    "/api/attendance/manual/trainer",
-    {
-      method: "POST",
-      body: request,
-    }
-  );
-}
 
-async getAttendanceProgress(): Promise<
-  {
-    enrollmentId: string;
-    trainingBatchId: string;
-    participantName: string;
-    totalSessions: number;
-    attendedSessions: number;
-    lateSessions: number;
-    absentSessions: number;
-    attendancePercentage: number;
-  }[]
-> {
-  return this.api.request<
+  // ============================================================
+  // GET ATTENDANCE BY TRAINING SESSION
+  // ============================================================
+
+  async getByTrainingSession(
+    trainingSessionId: string
+  ): Promise<AttendanceRecordDto[]> {
+    return this.api.request<AttendanceRecordDto[]>(
+      AttendanceEndpoints.getByTrainingSession(
+        trainingSessionId
+      ),
+      {
+        method: "GET",
+      }
+    );
+  }
+
+  // ============================================================
+  // TRAINER MANUAL ATTENDANCE
+  // ============================================================
+
+  async trainerManual(
+    request: {
+      attendanceSessionId: string;
+      enrollmentId: string;
+      action: "TimeIn" | "TimeOut";
+    }
+  ): Promise<void> {
+    await this.api.request(
+      "/api/attendance/manual/trainer",
+      {
+        method: "POST",
+        body: request,
+      }
+    );
+  }
+
+  // ============================================================
+  // GET ATTENDANCE PROGRESS
+  // ============================================================
+
+  async getAttendanceProgress(): Promise<
     {
       enrollmentId: string;
       trainingBatchId: string;
@@ -319,11 +253,55 @@ async getAttendanceProgress(): Promise<
       absentSessions: number;
       attendancePercentage: number;
     }[]
-  >(
-    AttendanceEndpoints.getattendanceprogress,
-    {
-      method: "GET",
-    }
-  );
-}
+  > {
+    return this.api.request<
+      {
+        enrollmentId: string;
+        trainingBatchId: string;
+        participantName: string;
+        totalSessions: number;
+        attendedSessions: number;
+        lateSessions: number;
+        absentSessions: number;
+        attendancePercentage: number;
+      }[]
+    >(
+      AttendanceEndpoints.getattendanceprogress,
+      {
+        method: "GET",
+      }
+    );
+  }
+
+  // ============================================================
+  // ADMIN - UPDATE ATTENDANCE RECORD
+  // ============================================================
+
+  async updateRecord(
+    id: string,
+    request: UpdateAttendanceRequest
+  ): Promise<void> {
+    await this.api.request(
+      AttendanceEndpoints.updateRecord(id),
+      {
+        method: "PUT",
+        body: request,
+      }
+    );
+  }
+
+  // ============================================================
+  // ADMIN - DELETE ATTENDANCE RECORD
+  // ============================================================
+
+  async deleteRecord(
+    id: string
+  ): Promise<void> {
+    await this.api.request(
+      AttendanceEndpoints.deleteRecord(id),
+      {
+        method: "DELETE",
+      }
+    );
+  }
 }

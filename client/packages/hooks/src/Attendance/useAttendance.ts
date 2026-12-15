@@ -1,8 +1,5 @@
 
-import {
-  useCallback,
-  useState,
-} from "react";
+import { useCallback, useState } from "react";
 
 import type {
   AttendanceRecordDto,
@@ -10,777 +7,619 @@ import type {
   ManualAttendanceRequest,
   OpenAttendanceRequest,
   ScanAttendanceRequest,
+  UpdateAttendanceRequest,
 } from "@repo/types";
 
-import type {
-  AttendanceApi,
-} from "@repo/api";
+import type { AttendanceApi } from "@repo/api";
 
 // ============================================================
 // ATTENDANCE HOOK
 // ============================================================
 
 export function useAttendance(api: AttendanceApi) {
+  // ==========================================================
+  // ATTENDANCE RECORDS
+  // ==========================================================
+
+  const [attendanceRecords, setAttendanceRecords] =
+    useState<AttendanceRecordDto[]>([]);
+
+  const [batchAttendance, setBatchAttendance] =
+    useState<AttendanceRecordDto[]>([]);
 
   // ==========================================================
-  // RECORDS
+  // ADMIN - UPDATE / DELETE LOADING
   // ==========================================================
 
-  const [
-    attendanceRecords,
-    setAttendanceRecords,
-  ] = useState<AttendanceRecordDto[]>([]);
-
-  const [
-    batchAttendance,
-    setBatchAttendance,
-  ] = useState<AttendanceRecordDto[]>([]);
+  const [isUpdatingRecord, setIsUpdatingRecord] = useState(false);
+  const [isDeletingRecord, setIsDeletingRecord] = useState(false);
 
   // ==========================================================
   // QR
   // ==========================================================
 
-  const [
-    attendanceQr,
-    setAttendanceQr,
-  ] = useState<AttendanceQrDto | null>(null);
+  const [attendanceQr, setAttendanceQr] =
+    useState<AttendanceQrDto | null>(null);
 
   // ==========================================================
   // ACTIVE SESSION
   // ==========================================================
 
-  const [
-    openSessionId,
-    setOpenSessionId,
-  ] = useState<string | null>(null);
+  const [openSessionId, setOpenSessionId] =
+    useState<string | null>(null);
 
-  // ==========================================================
-  // MANUAL ATTENDANCE
-  // ==========================================================
-
-  const [
-    manualAttendanceOpen,
-    setManualAttendanceOpen,
-  ] = useState(false);
+  const [manualAttendanceOpen, setManualAttendanceOpen] =
+    useState(false);
 
   // ==========================================================
   // LOADING
   // ==========================================================
 
-  const [
-    isLoadingOpenSession,
-    setIsLoadingOpenSession,
-  ] = useState(false);
+  const [isLoadingOpenSession, setIsLoadingOpenSession] =
+    useState(false);
 
-  const [
-    isLoading,
-    setIsLoading,
-  ] = useState(false);
-
-  const [
-    isSubmitting,
-    setIsSubmitting,
-  ] = useState(false);
-
-  const [
-    isLoadingQr,
-    setIsLoadingQr,
-  ] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isLoadingQr, setIsLoadingQr] = useState(false);
 
   // ==========================================================
   // ERRORS
   // ==========================================================
 
-  const [
-    openSessionError,
-    setOpenSessionError,
-  ] = useState<Error | null>(null);
+  const [openSessionError, setOpenSessionError] =
+    useState<Error | null>(null);
 
-  const [
-    error,
-    setError,
-  ] = useState<Error | null>(null);
-
-  const [
-    qrError,
-    setQrError,
-  ] = useState<Error | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const [qrError, setQrError] = useState<Error | null>(null);
 
   // ==========================================================
   // ERROR NORMALIZER
   // ==========================================================
 
-  const normalizeError = (
-    err: unknown,
-    fallback: string
-  ): Error => {
-    return err instanceof Error
-      ? err
-      : new Error(fallback);
+  const normalizeError = (err: unknown, fallback: string): Error => {
+    return err instanceof Error ? err : new Error(fallback);
   };
 
-// ==========================================================
-// TRAINER MANUAL TIME IN / TIME OUT
-// ==========================================================
+  // ==========================================================
+  // ADMIN - UPDATE ATTENDANCE RECORD
+  // ==========================================================
 
-const trainerManualAttendance = useCallback(
-  async (request: {
-    attendanceSessionId: string;
-    enrollmentId: string;
-    action: "TimeIn" | "TimeOut";
-  }) => {
-    try {
-      setIsSubmitting(true);
-      setError(null);
+  const updateAttendanceRecord = useCallback(
+    async (id: string, request: UpdateAttendanceRequest) => {
+      try {
+        setIsUpdatingRecord(true);
+        setError(null);
 
-      await api.trainerManual(request);
+        await api.updateRecord(id, request);
 
-    } catch (err) {
-      const normalizedError = normalizeError(
-        err,
-        "Failed to record trainer manual attendance."
-      );
-
-      setError(normalizedError);
-      throw normalizedError;
-
-    } finally {
-      setIsSubmitting(false);
-    }
-  },
-  [api]
-);
-  const loadOpenAttendanceSession =
-    useCallback(
-      async (
-        batchId: string,
-        trainingSessionId: string
-      ) => {
-
-        try {
-
-          setIsLoadingOpenSession(true);
-          setOpenSessionError(null);
-
-          console.log(
-            "======================================"
+        const updateRecord = (records: AttendanceRecordDto[]) =>
+          records.map((record) =>
+            record.id === id
+              ? {
+                  ...record,
+                  timeIn: request.timeIn,
+                  timeOut: request.timeOut,
+                  status: request.status,
+                }
+              : record
           );
 
-          console.log(
-            "CHECKING OPEN ATTENDANCE SESSION"
-          );
+        setAttendanceRecords(updateRecord);
+        setBatchAttendance(updateRecord);
+      } catch (err) {
+        const normalizedError = normalizeError(
+          err,
+          "Failed to update attendance record."
+        );
 
-          console.log({
-            batchId,
-            trainingSessionId,
-          });
+        setError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsUpdatingRecord(false);
+      }
+    },
+    [api]
+  );
 
-          const result =
-            await api.getOpenSession(
-              batchId,
-              trainingSessionId
-            );
+  // ==========================================================
+  // ADMIN - DELETE ATTENDANCE RECORD
+  // ==========================================================
 
-          console.log(
-            "OPEN SESSION API RESPONSE:",
-            JSON.stringify(result, null, 2)
-          );
+  const deleteAttendanceRecord = useCallback(
+    async (id: string) => {
+      try {
+        setIsDeletingRecord(true);
+        setError(null);
 
-          // ----------------------------------------------
-          // DETERMINE SESSION STATUS
-          // ----------------------------------------------
+        await api.deleteRecord(id);
 
-          const isOpen = Boolean(
-            result?.isOpen &&
-            result?.attendanceSessionId
-          );
+        setAttendanceRecords((prev) =>
+          prev.filter((record) => record.id !== id)
+        );
 
-          const sessionId = isOpen
-            ? result.attendanceSessionId
-            : null;
+        setBatchAttendance((prev) =>
+          prev.filter((record) => record.id !== id)
+        );
+      } catch (err) {
+        const normalizedError = normalizeError(
+          err,
+          "Failed to delete attendance record."
+        );
 
-          const isManualOpen = Boolean(
-            isOpen &&
-            result?.manualAttendanceOpen
-          );
+        setError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsDeletingRecord(false);
+      }
+    },
+    [api]
+  );
 
-          // ----------------------------------------------
-          // UPDATE STATES
-          // ----------------------------------------------
+  // ==========================================================
+  // TRAINER - MANUAL ATTENDANCE
+  // ==========================================================
 
-          setOpenSessionId(sessionId);
+  const trainerManualAttendance = useCallback(
+    async (request: {
+      attendanceSessionId: string;
+      enrollmentId: string;
+      action: "TimeIn" | "TimeOut";
+    }) => {
+      try {
+        setIsSubmitting(true);
+        setError(null);
 
-          setManualAttendanceOpen(
-            isManualOpen
-          );
+        await api.trainerManual(request);
+      } catch (err) {
+        const normalizedError = normalizeError(
+          err,
+          "Failed to record trainer manual attendance."
+        );
 
-          console.log(
-            "UPDATED ATTENDANCE STATE:",
-            {
-              isOpen,
-              sessionId,
-              isManualOpen,
-            }
-          );
+        setError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [api]
+  );
 
-          console.log(
-            "======================================"
-          );
+  // ==========================================================
+  // LOAD OPEN ATTENDANCE SESSION
+  // ==========================================================
 
-          return result;
+  const loadOpenAttendanceSession = useCallback(
+    async (batchId: string, trainingSessionId: string) => {
+      try {
+        setIsLoadingOpenSession(true);
+        setOpenSessionError(null);
 
-        } catch (err) {
+        const result = await api.getOpenSession(
+          batchId,
+          trainingSessionId
+        );
 
-          console.error(
-            "FAILED TO LOAD OPEN ATTENDANCE SESSION:",
-            err
-          );
+        const isOpen = Boolean(
+          result?.isOpen && result?.attendanceSessionId
+        );
 
-          const normalizedError =
-            normalizeError(
-              err,
-              "Failed to load attendance session."
-            );
+        const sessionId = isOpen
+          ? result.attendanceSessionId
+          : null;
 
-          setOpenSessionId(null);
-          setManualAttendanceOpen(false);
+        const isManualOpen = Boolean(
+          isOpen && result?.manualAttendanceOpen
+        );
 
-          setOpenSessionError(
-            normalizedError
-          );
+        setOpenSessionId(sessionId);
+        setManualAttendanceOpen(isManualOpen);
 
-          throw normalizedError;
+        return result;
+      } catch (err) {
+        const normalizedError = normalizeError(
+          err,
+          "Failed to load attendance session."
+        );
 
-        } finally {
+        setOpenSessionId(null);
+        setManualAttendanceOpen(false);
+        setOpenSessionError(normalizedError);
 
-          setIsLoadingOpenSession(false);
-
-        }
-      },
-      [api]
-    );
+        throw normalizedError;
+      } finally {
+        setIsLoadingOpenSession(false);
+      }
+    },
+    [api]
+  );
 
   // ==========================================================
   // LOAD ATTENDANCE SESSION RECORDS
   // ==========================================================
 
-  const loadAttendanceSession =
-    useCallback(
-      async (sessionId: string) => {
+  const loadAttendanceSession = useCallback(
+    async (sessionId: string) => {
+      try {
+        setIsLoading(true);
+        setError(null);
 
-        try {
+        const result = await api.getSession(sessionId);
 
-          setIsLoading(true);
-          setError(null);
+        setAttendanceRecords(result);
 
-          const result =
-            await api.getSession(sessionId);
+        return result;
+      } catch (err) {
+        const normalizedError = normalizeError(
+          err,
+          "Failed to load attendance session."
+        );
 
-          setAttendanceRecords(result);
-
-          return result;
-
-        } catch (err) {
-
-          const normalizedError =
-            normalizeError(
-              err,
-              "Failed to load attendance session."
-            );
-
-          setError(normalizedError);
-
-          throw normalizedError;
-
-        } finally {
-
-          setIsLoading(false);
-
-        }
-      },
-      [api]
-    );
+        setError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [api]
+  );
 
   // ==========================================================
   // LOAD BATCH ATTENDANCE
   // ==========================================================
 
-  const loadBatchAttendance =
-    useCallback(
-      async (batchId: string) => {
+  const loadBatchAttendance = useCallback(
+    async (batchId: string) => {
+      try {
+        setIsLoading(true);
+        setError(null);
 
-        try {
+        const result = await api.getBatch(batchId);
 
-          setIsLoading(true);
-          setError(null);
+        setBatchAttendance(result);
 
-          const result =
-            await api.getBatch(batchId);
+        return result;
+      } catch (err) {
+        const normalizedError = normalizeError(
+          err,
+          "Failed to load batch attendance."
+        );
 
-          setBatchAttendance(result);
-
-          return result;
-
-        } catch (err) {
-
-          const normalizedError =
-            normalizeError(
-              err,
-              "Failed to load batch attendance."
-            );
-
-          setError(normalizedError);
-
-          throw normalizedError;
-
-        } finally {
-
-          setIsLoading(false);
-
-        }
-      },
-      [api]
-    );
+        setError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [api]
+  );
 
   // ==========================================================
   // OPEN ATTENDANCE SESSION
   // ==========================================================
 
-  const openAttendance =
-    useCallback(
-      async (request: OpenAttendanceRequest) => {
+  const openAttendance = useCallback(
+    async (request: OpenAttendanceRequest) => {
+      try {
+        setIsSubmitting(true);
+        setError(null);
 
-        try {
+        await api.openSession(request);
 
-          setIsSubmitting(true);
-          setError(null);
+        const result = await api.getOpenSession(
+          request.trainingBatchId,
+          request.trainingSessionId
+        );
 
-          await api.openSession(request);
+        const isOpen = Boolean(
+          result?.isOpen && result?.attendanceSessionId
+        );
 
-          const result =
-            await api.getOpenSession(
-              request.trainingBatchId,
-              request.trainingSessionId
-            );
+        setOpenSessionId(
+          isOpen ? result.attendanceSessionId : null
+        );
 
-          const isOpen = Boolean(
-            result?.isOpen &&
-            result?.attendanceSessionId
-          );
+        setManualAttendanceOpen(
+          isOpen && Boolean(result?.manualAttendanceOpen)
+        );
 
-          setOpenSessionId(
-            isOpen
-              ? result.attendanceSessionId
-              : null
-          );
+        return result;
+      } catch (err) {
+        const normalizedError = normalizeError(
+          err,
+          "Failed to open attendance session."
+        );
 
-          setManualAttendanceOpen(
-            isOpen &&
-            Boolean(result?.manualAttendanceOpen)
-          );
-
-          return result;
-
-        } catch (err) {
-
-          const normalizedError =
-            normalizeError(
-              err,
-              "Failed to open attendance session."
-            );
-
-          setError(normalizedError);
-
-          throw normalizedError;
-
-        } finally {
-
-          setIsSubmitting(false);
-
-        }
-      },
-      [api]
-    );
+        setError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [api]
+  );
 
   // ==========================================================
   // CLOSE ATTENDANCE SESSION
   // ==========================================================
 
-  const closeAttendance =
-    useCallback(
-      async (sessionId: string) => {
+  const closeAttendance = useCallback(
+    async (sessionId: string) => {
+      try {
+        setIsSubmitting(true);
+        setError(null);
 
-        try {
+        await api.closeSession(sessionId);
 
-          setIsSubmitting(true);
-          setError(null);
+        setOpenSessionId(null);
+        setManualAttendanceOpen(false);
+      } catch (err) {
+        const normalizedError = normalizeError(
+          err,
+          "Failed to close attendance session."
+        );
 
-          await api.closeSession(sessionId);
-
-          setOpenSessionId(null);
-          setManualAttendanceOpen(false);
-
-        } catch (err) {
-
-          const normalizedError =
-            normalizeError(
-              err,
-              "Failed to close attendance session."
-            );
-
-          setError(normalizedError);
-
-          throw normalizedError;
-
-        } finally {
-
-          setIsSubmitting(false);
-
-        }
-      },
-      [api]
-    );
+        setError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [api]
+  );
 
   // ==========================================================
   // OPEN MANUAL ATTENDANCE
   // ==========================================================
 
-  const openManualAttendance =
-    useCallback(
-      async (sessionId: string) => {
+  const openManualAttendance = useCallback(
+    async (sessionId: string) => {
+      try {
+        setIsSubmitting(true);
+        setError(null);
 
-        try {
+        await api.openManualAttendance(sessionId);
 
-          setIsSubmitting(true);
-          setError(null);
+        setManualAttendanceOpen(true);
+      } catch (err) {
+        const normalizedError = normalizeError(
+          err,
+          "Failed to open manual attendance."
+        );
 
-          await api.openManualAttendance(
-            sessionId
-          );
-
-          setManualAttendanceOpen(true);
-
-          console.log(
-            "MANUAL ATTENDANCE OPENED"
-          );
-
-        } catch (err) {
-
-          const normalizedError =
-            normalizeError(
-              err,
-              "Failed to open manual attendance."
-            );
-
-          setError(normalizedError);
-
-          throw normalizedError;
-
-        } finally {
-
-          setIsSubmitting(false);
-
-        }
-      },
-      [api]
-    );
+        setError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [api]
+  );
 
   // ==========================================================
   // CLOSE MANUAL ATTENDANCE
   // ==========================================================
 
-  const closeManualAttendance =
-    useCallback(
-      async (sessionId: string) => {
+  const closeManualAttendance = useCallback(
+    async (sessionId: string) => {
+      try {
+        setIsSubmitting(true);
+        setError(null);
 
-        try {
+        await api.closeManualAttendance(sessionId);
 
-          setIsSubmitting(true);
-          setError(null);
+        setManualAttendanceOpen(false);
+      } catch (err) {
+        const normalizedError = normalizeError(
+          err,
+          "Failed to close manual attendance."
+        );
 
-          await api.closeManualAttendance(
-            sessionId
-          );
-
-          setManualAttendanceOpen(false);
-
-          console.log(
-            "MANUAL ATTENDANCE CLOSED"
-          );
-
-        } catch (err) {
-
-          const normalizedError =
-            normalizeError(
-              err,
-              "Failed to close manual attendance."
-            );
-
-          setError(normalizedError);
-
-          throw normalizedError;
-
-        } finally {
-
-          setIsSubmitting(false);
-
-        }
-      },
-      [api]
-    );
+        setError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [api]
+  );
 
   // ==========================================================
   // LOAD ATTENDANCE QR
   // ==========================================================
 
-  const loadAttendanceQr =
-    useCallback(
-      async (
-        sessionId: string,
-        enrollmentId: string
-      ) => {
+  const loadAttendanceQr = useCallback(
+    async (sessionId: string, enrollmentId: string) => {
+      try {
+        setIsLoadingQr(true);
+        setQrError(null);
 
-        try {
+        const result = await api.getQr(sessionId, enrollmentId);
 
-          setIsLoadingQr(true);
-          setQrError(null);
+        setAttendanceQr(result);
 
-          const result =
-            await api.getQr(
-              sessionId,
-              enrollmentId
-            );
+        return result;
+      } catch (err) {
+        const normalizedError = normalizeError(
+          err,
+          "Failed to load attendance QR."
+        );
 
-          setAttendanceQr(result);
-
-          return result;
-
-        } catch (err) {
-
-          const normalizedError =
-            normalizeError(
-              err,
-              "Failed to load attendance QR."
-            );
-
-          setQrError(normalizedError);
-
-          throw normalizedError;
-
-        } finally {
-
-          setIsLoadingQr(false);
-
-        }
-      },
-      [api]
-    );
+        setQrError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsLoadingQr(false);
+      }
+    },
+    [api]
+  );
 
   // ==========================================================
   // SCAN ATTENDANCE
   // ==========================================================
 
-  const scanAttendance =
-    useCallback(
-      async (request: ScanAttendanceRequest) => {
+  const scanAttendance = useCallback(
+    async (request: ScanAttendanceRequest) => {
+      try {
+        setIsSubmitting(true);
+        setError(null);
 
-        try {
+        await api.scan(request);
+      } catch (err) {
+        const normalizedError = normalizeError(
+          err,
+          "Failed to scan attendance QR."
+        );
 
-          setIsSubmitting(true);
-          setError(null);
-
-          await api.scan(request);
-
-        } catch (err) {
-
-          const normalizedError =
-            normalizeError(
-              err,
-              "Failed to scan attendance QR."
-            );
-
-          setError(normalizedError);
-
-          throw normalizedError;
-
-        } finally {
-
-          setIsSubmitting(false);
-
-        }
-      },
-      [api]
-    );
+        setError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [api]
+  );
 
   // ==========================================================
   // MANUAL TIME IN / TIME OUT
   // ==========================================================
 
-  const manualAttendance =
-    useCallback(
-      async (request: ManualAttendanceRequest) => {
+  const manualAttendance = useCallback(
+    async (request: ManualAttendanceRequest) => {
+      try {
+        setIsSubmitting(true);
+        setError(null);
 
-        try {
-
-          setIsSubmitting(true);
-          setError(null);
-
-          await api.manual(request);
-
-        } catch (err) {
-
-          const normalizedError =
-            normalizeError(
-              err,
-              "Failed to record manual attendance."
-            );
-
-          setError(normalizedError);
-
-          throw normalizedError;
-
-        } finally {
-
-          setIsSubmitting(false);
-
-        }
-      },
-      [api]
-    );
-
-  // ==========================================================
-  // REFRESH OPEN SESSION
-  // ==========================================================
-
-  const refreshOpenAttendanceSession =
-    useCallback(
-      async (
-        batchId: string,
-        trainingSessionId: string
-      ) => {
-
-        return loadOpenAttendanceSession(
-          batchId,
-          trainingSessionId
+        await api.manual(request);
+      } catch (err) {
+        const normalizedError = normalizeError(
+          err,
+          "Failed to record manual attendance."
         );
 
-      },
-      [
-        loadOpenAttendanceSession,
-      ]
-    );
+        setError(normalizedError);
+        throw normalizedError;
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [api]
+  );
 
   // ==========================================================
-  // REFRESH ATTENDANCE SESSION
+  // REFRESH METHODS
   // ==========================================================
 
-  const refreshAttendanceSession =
-    useCallback(
-      async (sessionId: string) => {
+  const refreshOpenAttendanceSession = useCallback(
+    async (batchId: string, trainingSessionId: string) => {
+      return loadOpenAttendanceSession(batchId, trainingSessionId);
+    },
+    [loadOpenAttendanceSession]
+  );
 
-        return loadAttendanceSession(
-          sessionId
-        );
+  const refreshAttendanceSession = useCallback(
+    async (sessionId: string) => {
+      return loadAttendanceSession(sessionId);
+    },
+    [loadAttendanceSession]
+  );
 
-      },
-      [loadAttendanceSession]
-    );
-
-  // ==========================================================
-  // REFRESH BATCH
-  // ==========================================================
-
-  const refreshBatchAttendance =
-    useCallback(
-      async (batchId: string) => {
-
-        return loadBatchAttendance(
-          batchId
-        );
-
-      },
-      [loadBatchAttendance]
-    );
+  const refreshBatchAttendance = useCallback(
+    async (batchId: string) => {
+      return loadBatchAttendance(batchId);
+    },
+    [loadBatchAttendance]
+  );
 
   // ==========================================================
   // CLEAR QR
   // ==========================================================
 
-  const clearAttendanceQr =
-    useCallback(() => {
-
-      setAttendanceQr(null);
-      setQrError(null);
-
-    }, []);
+  const clearAttendanceQr = useCallback(() => {
+    setAttendanceQr(null);
+    setQrError(null);
+  }, []);
 
   // ==========================================================
   // RESET
   // ==========================================================
 
-  const reset =
-    useCallback(() => {
+  const reset = useCallback(() => {
+    setAttendanceRecords([]);
+    setBatchAttendance([]);
+    setAttendanceQr(null);
 
-      setAttendanceRecords([]);
-      setBatchAttendance([]);
-      setAttendanceQr(null);
+    setOpenSessionId(null);
+    setManualAttendanceOpen(false);
 
-      setOpenSessionId(null);
-      setManualAttendanceOpen(false);
+    setIsLoadingOpenSession(false);
+    setIsLoading(false);
+    setIsSubmitting(false);
+    setIsLoadingQr(false);
 
-      setIsLoadingOpenSession(false);
+    setIsUpdatingRecord(false);
+    setIsDeletingRecord(false);
 
-      setOpenSessionError(null);
-      setError(null);
-      setQrError(null);
-
-    }, []);
+    setOpenSessionError(null);
+    setError(null);
+    setQrError(null);
+  }, []);
 
   // ==========================================================
   // RETURN
   // ==========================================================
 
   return {
-
+    // Records
     attendanceRecords,
     batchAttendance,
 
+    // Session
     openSessionId,
     manualAttendanceOpen,
 
+    // Loading
     isLoadingOpenSession,
-    openSessionError,
-
-    loadOpenAttendanceSession,
-    refreshOpenAttendanceSession,
-
-    openAttendance,
-    closeAttendance,
-
-    openManualAttendance,
-    closeManualAttendance,
-
-    loadAttendanceSession,
-    refreshAttendanceSession,
-
-    loadBatchAttendance,
-    refreshBatchAttendance,
-
-    attendanceQr,
-    loadAttendanceQr,
-    clearAttendanceQr,
-
-   scanAttendance,
-manualAttendance,
-trainerManualAttendance,
-
     isLoading,
     isSubmitting,
     isLoadingQr,
 
+    // Errors
+    openSessionError,
     error,
     qrError,
 
+    // Session actions
+    loadOpenAttendanceSession,
+    refreshOpenAttendanceSession,
+    openAttendance,
+    closeAttendance,
+    openManualAttendance,
+    closeManualAttendance,
+
+    // Record loading
+    loadAttendanceSession,
+    refreshAttendanceSession,
+    loadBatchAttendance,
+    refreshBatchAttendance,
+
+    // QR
+    attendanceQr,
+    loadAttendanceQr,
+    clearAttendanceQr,
+
+    // Attendance actions
+    scanAttendance,
+    manualAttendance,
+    trainerManualAttendance,
+
+    // Admin record management
+    updateAttendanceRecord,
+    deleteAttendanceRecord,
+    isUpdatingRecord,
+    isDeletingRecord,
+
+    // Reset
     reset,
   };
 }

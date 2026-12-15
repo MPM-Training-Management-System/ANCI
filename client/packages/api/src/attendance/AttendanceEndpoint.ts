@@ -1,3 +1,4 @@
+
 export const AttendanceEndpoints = {
 
   // =========================================================
@@ -12,9 +13,9 @@ export const AttendanceEndpoints = {
   closeSession: (id: string) =>
     `/api/attendance/sessions/${id}/close`,
 
-
   getByTrainingSession: (trainingSessionId: string) =>
-  `/api/attendance/training-session/${trainingSessionId}`,
+    `/api/attendance/training-session/${trainingSessionId}`,
+
   // =========================================================
   // TRAINER - MANUAL ATTENDANCE CONTROL
   // =========================================================
@@ -54,28 +55,30 @@ export const AttendanceEndpoints = {
   getBatch: (batchId: string) =>
     `/api/attendance/batch/${batchId}`,
 
-
-  getattendanceprogress: 
-  "/api/attendance/trainer/progress",
+  getattendanceprogress:
+    "/api/attendance/trainer/progress",
 
   // GET CURRENT SESSION STATE
-  //
-  // Returns:
-  // {
-  //   isOpen: boolean,
-  //   attendanceSessionId: string | null,
-  //   manualAttendanceOpen: boolean
-  // }
-  //
-   getOpenSession: (
+  getOpenSession: (
     trainingBatchId: string,
     trainingSessionId: string,
   ) =>
     `/api/attendance/batch/${trainingBatchId}/open?trainingSessionId=${trainingSessionId}`,
 
-  
   // MANUAL TIME IN / TIME OUT
   manual:
     "/api/attendance/manual",
+
+  // =========================================================
+  // ADMIN - ATTENDANCE MANAGEMENT
+  // =========================================================
+
+  // UPDATE ATTENDANCE RECORD
+  updateRecord: (id: string) =>
+    `/api/attendance/records/${id}`,
+
+  // DELETE ATTENDANCE RECORD
+  deleteRecord: (id: string) =>
+    `/api/attendance/records/${id}`,
 
 } as const;

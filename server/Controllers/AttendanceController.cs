@@ -21,18 +21,7 @@ public class AttendanceController : ControllerBase
         _service = service;
     }
 
-    // =========================================================
-    // START / OPEN ATTENDANCE SESSION
-    // Trainer
-    //
-    // Starts the training class/session.
-    //
-    // Result:
-    // Session = OPEN
-    // Manual Attendance = CLOSED
-    // QR Scanning = ENABLED
-    // =========================================================
-
+    
     [HttpPost("sessions/open")]
     [Authorize(Roles = "Trainer")]
     public async Task<IActionResult> OpenSession(
@@ -52,15 +41,7 @@ public class AttendanceController : ControllerBase
         });
     }
 
-    // =========================================================
-    // END / CLOSE ATTENDANCE SESSION
-    // Trainer
-    //
-    // Result:
-    // Session = CLOSED
-    // Manual Attendance = CLOSED
-    // QR Scanning = DISABLED
-    // =========================================================
+    
 
     [HttpPost("sessions/{id:guid}/close")]
     [Authorize(Roles = "Trainer")]
@@ -77,20 +58,7 @@ public class AttendanceController : ControllerBase
         return NoContent();
     }
 
-    // =========================================================
-    // OPEN MANUAL ATTENDANCE
-    // Trainer
-    //
-    // This is SEPARATE from opening the session.
-    //
-    // Requirements:
-    // Session must already be OPEN.
-    //
-    // Result:
-    // Session = OPEN
-    // Manual Attendance = OPEN
-    // QR Scanning = ENABLED
-    // =========================================================
+   
 
     [HttpPost("sessions/{id:guid}/manual/open")]
     [Authorize(Roles = "Trainer")]
@@ -107,18 +75,7 @@ public class AttendanceController : ControllerBase
         return NoContent();
     }
 
-    // =========================================================
-    // CLOSE MANUAL ATTENDANCE
-    // Trainer
-    //
-    // IMPORTANT:
-    // Closing manual attendance does NOT close the session.
-    //
-    // Result:
-    // Session = OPEN
-    // Manual Attendance = CLOSED
-    // QR Scanning = ENABLED
-    // =========================================================
+   
 
     [HttpPost("sessions/{id:guid}/manual/close")]
     [Authorize(Roles = "Trainer")]
@@ -193,18 +150,7 @@ public class AttendanceController : ControllerBase
         return Ok();
     }
 
-    // =========================================================
-    // MANUAL ATTENDANCE
-    // Participant
-    //
-    // Requirements:
-    // 1. Session must be OPEN
-    // 2. Manual Attendance must be OPEN
-    //
-    // Actions:
-    // TimeIn
-    // TimeOut
-    // =========================================================
+   
 
     [HttpPost("manual")]
     [Authorize(Roles = "Participant")]
@@ -236,10 +182,7 @@ public async Task<IActionResult> TrainerManualAttendance(
 
     return Ok();
 }
-    // =========================================================
-    // GET BATCH ATTENDANCE
-    // Trainer / Participant / Admin
-    // =========================================================
+   
 
     [HttpGet("batch/{batchId:guid}")]
     [Authorize(Roles = "Trainer,Participant,Admin")]
@@ -259,16 +202,6 @@ public async Task<IActionResult> TrainerManualAttendance(
         return Ok(result);
     }
 
-    // =========================================================
-// GET ATTENDANCE BY TRAINING SESSION
-// Trainer / Admin
-//
-// Returns attendance records ONLY for the selected
-// Training Session.
-//
-// GET:
-// /api/attendance/training-session/{trainingSessionId}
-// =========================================================
 
 [HttpGet("training-session/{trainingSessionId:guid}")]
 [Authorize(Roles = "Trainer,Admin")]
@@ -288,28 +221,7 @@ public async Task<
     return Ok(result);
 }
 
-    // =========================================================
-    // GET CURRENT OPEN SESSION
-    // Trainer / Participant / Admin
-    //
-    // Returns:
-    //
-    // {
-    //   isOpen: true/false,
-    //   attendanceSessionId: "...",
-    //   manualAttendanceOpen: true/false
-    // }
-    //
-    // IMPORTANT:
-    // Even if there is no active session,
-    // service returns a normal response:
-    //
-    // {
-    //   isOpen: false,
-    //   attendanceSessionId: null,
-    //   manualAttendanceOpen: false
-    // }
-    // =========================================================
+  
 [HttpGet("batch/{batchId:guid}/open")]
 [Authorize(Roles = "Trainer,Participant,Admin")]
 public async Task<ActionResult<OpenAttendanceSessionDto>>
@@ -329,9 +241,6 @@ public async Task<ActionResult<OpenAttendanceSessionDto>>
     return Ok(result);
 }
 
-    // =========================================================
-    // CURRENT USER ID
-    // =========================================================
 
     private Guid GetCurrentUserId()
     {
@@ -356,15 +265,7 @@ public async Task<ActionResult<OpenAttendanceSessionDto>>
         return userId;
     }
 
-    // ============================================================
-// GET TRAINER ATTENDANCE PROGRESS
-//
-// GET:
-// /api/attendance/trainer/progress
-//
-// Returns only participants from training batches
-// assigned to the logged-in trainer.
-// ============================================================
+   
 
 [HttpGet("trainer/progress")]
 [Authorize(Roles = "Trainer")]
@@ -381,5 +282,49 @@ public async Task<
                 trainerUserId);
 
     return Ok(result);
+}
+
+[HttpPut("records/{id:guid}")]
+[Authorize(Roles = "Admin")]
+public async Task<IActionResult> UpdateAttendance(
+    Guid id,
+    [FromBody] UpdateAttendanceRequest request)
+{
+    try
+    {
+        await _service.UpdateAttendanceAsync(id, request);
+
+        return Ok(new
+        {
+            message = "Attendance record updated successfully."
+        });
+    }
+    catch (KeyNotFoundException ex)
+    {
+        return NotFound(new { message = ex.Message });
+    }
+    catch (ArgumentException ex)
+    {
+        return BadRequest(new { message = ex.Message });
+    }
+}
+
+[HttpDelete("records/{id:guid}")]
+[Authorize(Roles = "Admin")]
+public async Task<IActionResult> DeleteAttendance(Guid id)
+{
+    try
+    {
+        await _service.DeleteAttendanceAsync(id);
+
+        return Ok(new
+        {
+            message = "Attendance record deleted successfully."
+        });
+    }
+    catch (KeyNotFoundException ex)
+    {
+        return NotFound(new { message = ex.Message });
+    }
 }
 }

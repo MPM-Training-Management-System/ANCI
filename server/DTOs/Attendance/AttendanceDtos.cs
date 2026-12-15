@@ -46,3 +46,12 @@ public class TrainerManualAttendanceRequest
 
     public string Action { get; set; } = string.Empty;
 }
+
+public class UpdateAttendanceRequest
+{
+    public DateTime? TimeIn { get; set; }
+
+    public DateTime? TimeOut { get; set; }
+
+    public string Status { get; set; } = string.Empty;
+}

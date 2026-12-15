@@ -1,3 +1,4 @@
+
 export type AttendanceSessionStatus =
   | "Closed"
   | "Open";
@@ -19,20 +20,17 @@ export type AttendanceMethod =
   | "Manual"
   | "";
 
-
+// ============================================================
+// OPEN ATTENDANCE
+// ============================================================
 
 export type OpenAttendanceRequest = {
   trainingBatchId: string;
-  trainingSessionId: string
-
+  trainingSessionId: string;
 };
 
 // ============================================================
 // ATTENDANCE QR
-//
-// Permanent participant QR.
-// expiresAt is kept for API compatibility.
-// Backend returns DateTime.MaxValue.
 // ============================================================
 
 export type AttendanceQrDto = {
@@ -44,7 +42,6 @@ export type AttendanceQrDto = {
 
 // ============================================================
 // SCAN ATTENDANCE
-// Trainer scans participant QR.
 // ============================================================
 
 export type ScanAttendanceRequest = {
@@ -54,7 +51,6 @@ export type ScanAttendanceRequest = {
 
 // ============================================================
 // MANUAL ATTENDANCE
-// Participant Time In / Time Out.
 // ============================================================
 
 export type ManualAttendanceRequest = {
@@ -77,20 +73,18 @@ export type AttendanceRecordDto = {
 };
 
 // ============================================================
+// ADMIN ATTENDANCE MANAGEMENT
+// Edit an individual attendance record.
+// ============================================================
+
+export type UpdateAttendanceRequest = {
+  timeIn: string | null;
+  timeOut: string | null;
+  status: Exclude<AttendanceStatus, "NotRecorded">;
+};
+
+// ============================================================
 // CURRENT OPEN ATTENDANCE SESSION
-//
-// Used by Trainer / Participant / Admin.
-//
-// isOpen:
-//   true  = training session is running
-//   false = no active training session
-//
-// attendanceSessionId:
-//   active session ID when isOpen = true
-//
-// manualAttendanceOpen:
-//   true  = participant manual Time In/Out enabled
-//   false = participant manual Time In/Out disabled
 // ============================================================
 
 export type OpenAttendanceSessionDto = {
@@ -99,6 +93,9 @@ export type OpenAttendanceSessionDto = {
   manualAttendanceOpen: boolean;
 };
 
+// ============================================================
+// ATTENDANCE PROGRESS
+// ============================================================
 
 export type AttendanceProgressDto = {
   enrollmentId: string;

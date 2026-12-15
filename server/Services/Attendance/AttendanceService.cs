@@ -1248,4 +1248,56 @@ public async Task TrainerManualAttendanceAsync(
 
         return orderedResult;
     }
+
+    public async Task UpdateAttendanceAsync(
+    Guid attendanceRecordId,
+    UpdateAttendanceRequest request)
+{
+    var record = await _context.AttendanceRecords
+        .FirstOrDefaultAsync(x => x.Id == attendanceRecordId);
+
+    if (record == null)
+    {
+        throw new KeyNotFoundException("Attendance record not found.");
+    }
+
+    if (!Enum.TryParse<AttendanceStatus>(
+            request.Status,
+            true,
+            out var status) ||
+        !Enum.IsDefined(typeof(AttendanceStatus), status))
+    {
+        throw new ArgumentException("Invalid attendance status.");
+    }
+
+    if (request.TimeIn.HasValue &&
+        request.TimeOut.HasValue &&
+        request.TimeOut.Value < request.TimeIn.Value)
+    {
+        throw new ArgumentException(
+            "Time out cannot be earlier than time in."
+        );
+    }
+
+    record.TimeIn = request.TimeIn;
+    record.TimeOut = request.TimeOut;
+    record.Status = status;
+
+    await SaveChangesAndInvalidateCacheAsync();
+}
+
+public async Task DeleteAttendanceAsync(Guid attendanceRecordId)
+{
+    var record = await _context.AttendanceRecords
+        .FirstOrDefaultAsync(x => x.Id == attendanceRecordId);
+
+    if (record == null)
+    {
+        throw new KeyNotFoundException("Attendance record not found.");
+    }
+
+    _context.AttendanceRecords.Remove(record);
+
+    await SaveChangesAndInvalidateCacheAsync();
+}
 }
